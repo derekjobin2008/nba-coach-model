@@ -53,6 +53,11 @@ def design(segments: pd.DataFrame, player_ids: list[int]):
     return matrix, margin_per_48, weights
 
 
+def players_in(segments: pd.DataFrame) -> list[int]:
+    """Every player who appears in any lineup, sorted."""
+    return sorted({p for lineup in pd.concat([segments["home_players"], segments["away_players"]]) for p in lineup})
+
+
 def weighted_squared_error(truth, predicted, weights) -> float:
     return float(np.sum(weights * (truth - predicted) ** 2) / np.sum(weights))
 
@@ -75,7 +80,7 @@ def choose_alpha(matrix, margin, weights, games) -> tuple[float, dict]:
 def fit_player_values(segments: pd.DataFrame) -> tuple[pd.Series, float, dict]:
     """Values (points per 48 vs an average player) by person_id, the chosen alpha, and
     the cross-validated improvement over the no-player model for each alpha."""
-    player_ids = sorted({p for lineup in pd.concat([segments["home_players"], segments["away_players"]]) for p in lineup})
+    player_ids = players_in(segments)
     matrix, margin, weights = design(segments, player_ids)
     alpha, improvements = choose_alpha(matrix, margin, weights, segments["game_id"].to_numpy())
     model = Ridge(alpha=alpha).fit(matrix, margin, sample_weight=weights)

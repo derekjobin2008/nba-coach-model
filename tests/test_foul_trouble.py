@@ -46,3 +46,17 @@ def test_sigma_calibration_recovers_a_random_walk():
     def random_walk(margin, seconds_left, ball):
         return norm.cdf(np.asarray(margin) / (2.4 * np.sqrt(np.asarray(seconds_left) / 60)))
     assert abs(calibrate_sigma(random_walk) - 2.4) < 0.06
+
+
+def test_a_bigger_late_edge_makes_saving_him_for_the_end_worth_more():
+    flat = solve(Player(0.076, 6.0, 31), SIGMA)
+    late = solve(Player(0.076, 6.0, 31, late_multiplier=1.5), SIGMA)
+    middle = np.flatnonzero(MARGINS == 0)[0]
+    # Same edge before the last 6 minutes, bigger in them.
+    assert np.isclose(late.play_gain[20, 0, 10, middle], flat.play_gain[20, 0, 10, middle], rtol=0.5)
+    assert late.play_gain[3, 0, 10, middle] > 1.4 * flat.play_gain[3, 0, 10, middle]
+    # With 5 fouls in the 3rd quarter, sitting him to keep him for the end pays off more.
+    assert late.play_gain[18, 4, 20, middle] < flat.play_gain[18, 4, 20, middle]
+    simulated = simulate(Player(0.076, 6.0, 31, late_multiplier=1.5), SIGMA, optimal_chooser(late), 100_000,
+                         np.random.default_rng(1))
+    assert abs(simulated["win_probability"] - late.tip_off()) < 0.01

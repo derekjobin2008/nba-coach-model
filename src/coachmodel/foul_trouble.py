@@ -40,6 +40,7 @@ from coachmodel.build_db import DATABASE_PATH, REPO_ROOT
 
 GAME_MINUTES = 48
 MAX_FOULS = 6
+LATE_MINUTES = 6  # the page's close-game window: the last 6 minutes of the 4th
 MARGINS = np.arange(-30, 31)  # margins beyond +-30 are treated as +-30
 MODELS_SQL_DIR = REPO_ROOT / "sql" / "models"
 SIMULATED_GAMES = 200_000
@@ -53,9 +54,17 @@ class Player:
     # Foul rate at each foul count relative to foul_rate: players foul less once in
     # trouble (measured in coachmodel.foul_trouble_effects). All 1.0 = constant rate.
     foul_multipliers: tuple = (1.0,) * 6
+    # His edge in the last LATE_MINUTES relative to the rest of the game. 1.0 = constant
+    # (measured in coachmodel.close_late_value: no measurable difference in close games).
+    late_multiplier: float = 1.0
 
     def foul_chance(self, fouls: int) -> float:
         return self.foul_rate * self.foul_multipliers[fouls]
+
+    def drift(self, minutes_left: int) -> float:
+        """Margin change per minute he plays, in his team's favor."""
+        late = self.late_multiplier if minutes_left <= LATE_MINUTES else 1.0
+        return late * self.value_per_48 / GAME_MINUTES
 
 
 def margin_transition(drift: float, sigma: float) -> np.ndarray:
@@ -90,7 +99,8 @@ def solve(player: Player, sigma: float, policy=None) -> Solution:
     is still impossible past his cap)."""
     cap = player.minutes_cap
     sit_move = margin_transition(0.0, sigma)
-    play_move = margin_transition(player.value_per_48 / GAME_MINUTES, sigma)
+    play_moves = {drift: margin_transition(drift, sigma)
+                  for drift in {player.drift(t) for t in range(1, GAME_MINUTES + 1)}}
 
     value = np.full((GAME_MINUTES + 1, MAX_FOULS, cap + 1, len(MARGINS)), np.nan)
     play_gain = np.full_like(value, np.nan)
@@ -101,6 +111,7 @@ def solve(player: Player, sigma: float, policy=None) -> Solution:
 
     for t in range(1, GAME_MINUTES + 1):
         later = value[t - 1]
+        play_move = play_moves[player.drift(t)]
         fouled_out[t] = sit_move @ fouled_out[t - 1]
         sit = later @ sit_move.T  # (f, k, m): average over the margin's move
         play = np.full_like(sit, np.nan)
@@ -176,7 +187,6 @@ def ignore_fouls(policy):
 def simulate(player: Player, sigma: float, choose_play, games: int, rng) -> dict:
     """Play many games forward under a policy. choose_play(t, f, k, m_index, rng) says
     whether he plays this minute. Returns averages: minutes, fouls, foul-outs, wins."""
-    play_drift = player.value_per_48 / GAME_MINUTES
     minutes = np.zeros(games)
     fouls = np.zeros(games, dtype=int)
     margin = np.zeros(games)
@@ -187,7 +197,7 @@ def simulate(player: Player, sigma: float, choose_play, games: int, rng) -> dict
         chances = np.array([player.foul_chance(f) for f in range(MAX_FOULS)])[np.minimum(fouls, MAX_FOULS - 1)]
         fouls += plays & (rng.random(games) < chances)
         minutes += plays
-        margin += plays * play_drift + rng.normal(0, sigma, games)
+        margin += plays * player.drift(t) + rng.normal(0, sigma, games)
     margin = np.round(margin)
     return {
         "minutes": minutes.mean(),

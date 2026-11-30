@@ -34,6 +34,7 @@ SELECT
     (l.seg_to - l.seg_from) / 60 AS minutes,
     coalesce(at_end.score_home, 0) - coalesce(at_start.score_home, 0) AS home_points,
     coalesce(at_end.score_away, 0) - coalesce(at_start.score_away, 0) AS away_points,
+    coalesce(at_start.score_home, 0) - coalesce(at_start.score_away, 0) AS home_margin_at_start,
     l.home_players, l.away_players
 FROM lineups AS l
 -- Score at the segment's start and end. As in the foul-trouble effects, plays at the

@@ -80,19 +80,22 @@ def cells_by_quarter(rows: pd.DataFrame) -> pd.DataFrame:
         ["quarter", "fouls_now"])[["seconds", "seconds_on"]].sum()
 
 
-def foul_handling_cost(league, rows, foul_rate, multipliers, sigma, cap, value_per_48) -> tuple[float, float]:
+def foul_handling_cost(league, rows, foul_rate, multipliers, sigma, cap, value_per_48,
+                       late_multiplier: float = 1.0) -> tuple[float, float]:
     """(win probability of his policy - his rotation ignoring fouls, optimal - his policy)."""
     policy = coach_policy(league, cells_by_quarter(rows))
-    player = Player(foul_rate, value_per_48, cap, multipliers)
+    player = Player(foul_rate, value_per_48, cap, multipliers, late_multiplier)
     actual = solve(player, sigma, policy=policy).tip_off()
     ignoring = solve(player, sigma, policy=ignore_fouls(policy)).tip_off()
     return actual - ignoring, solve(player, sigma).tip_off() - actual
 
 
-def audit_coaches(connection: duckdb.DuckDBPyConnection, rng, bootstrap_samples: int = BOOTSTRAP_SAMPLES) -> pd.DataFrame:
+def audit_coaches(connection: duckdb.DuckDBPyConnection, rng, bootstrap_samples: int = BOOTSTRAP_SAMPLES,
+                  late_multiplier: float = 1.0) -> pd.DataFrame:
     """One row per coach with MIN_CLOSE_GAMES+ close games: his revealed foul-trouble
     shares, his starters' value over his bench, and the win probability his foul handling
-    costs per starter-game, with a 95% range from resampling his games."""
+    costs per starter-game, with a 95% range from resampling his games (no range when
+    bootstrap_samples is 0). late_multiplier scales a starter's edge in the last minutes."""
     from coachmodel.foul_trouble_effects import EFFECTS_SQL, fourth_quarter_foul_multipliers
     from coachmodel.player_value import SEGMENTS_SQL, STARTER_SQL, coach_value_over_bench, fit_player_values
     from coachmodel.win_probability import WinProbability, load_rows
@@ -125,14 +128,16 @@ def audit_coaches(connection: duckdb.DuckDBPyConnection, rng, bootstrap_samples:
         cap = int(round(simulate(uncapped, 1.0, policy_chooser(ignore_fouls(policy)), 20_000, rng)["minutes"]))
         value = max(float(coach_values.get(coach_name, 0.0)), 0.0)
         fixed_cost, _ = foul_handling_cost(league, coach_rows, foul_rate, multipliers, sigma, cap, FIXED_VALUE_PER_48)
-        cost, optimal_gap = foul_handling_cost(league, coach_rows, foul_rate, multipliers, sigma, cap, value)
+        cost, optimal_gap = foul_handling_cost(league, coach_rows, foul_rate, multipliers, sigma, cap, value,
+                                               late_multiplier)
 
         by_game = {game: part for game, part in coach_rows.groupby("game_id")}
         draws = []
         for _ in range(bootstrap_samples):
             sample = pd.concat([by_game[game] for game in rng.choice(games, len(games))])
-            draws.append(foul_handling_cost(league, sample, foul_rate, multipliers, sigma, cap, value)[0])
-        low, high = np.percentile(draws, [2.5, 97.5])
+            draws.append(foul_handling_cost(league, sample, foul_rate, multipliers, sigma, cap, value,
+                                            late_multiplier)[0])
+        low, high = np.percentile(draws, [2.5, 97.5]) if draws else (np.nan, np.nan)
 
         cells = cells_by_quarter(coach_rows)
         share = lambda q, f: cells.loc[(q, f), "seconds_on"] / cells.loc[(q, f), "seconds"] if (q, f) in cells.index else np.nan  # noqa: E731
