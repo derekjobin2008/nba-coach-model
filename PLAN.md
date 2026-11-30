@@ -107,14 +107,14 @@ Phases:
 
 ## Next
 
-0. **Merge `deterministic-scores`?** (waiting on Derek's yes; see Done 2026-11-30).
-1. **Plain words on the stat tiles** (Derek, 2026-11-30: "the first card" meant the tiles, the first thing a visitor sees; does a non-fan get stuck there, and is "usual habit" explained well enough?). Needs Derek's done line.
-2. **A more engaging page, continued** (Derek, 2026-11-04: look like ESPN-style analytics but more dynamic; easy for non-fans, still useful to fans). Done check: a classmate who does not follow the NBA names one thing a coach does differently within about 10 seconds, and a fan finds a takeaway without opening Method. Open: Derek's look at the strip fix and the where-he-stands chart; a season-by-season graph (needs new model output); let the visitor change the score and time and watch the moves update.
-3. **Game prediction** (classmate feedback, Derek wants it): predict this season's games from the model. Needs its own baseline test (for example the better record wins) before it goes on the page. Head-to-head coach comparison was also suggested.
+1. **Merge `deterministic-scores`?** (waiting on Derek's yes; see Done 2026-11-30).
+2. **Plain words on the stat tiles** (Derek, 2026-11-30: "the first card" meant the tiles, the first thing a visitor sees; does a non-fan get stuck there, and is "usual habit" explained well enough?). Needs Derek's done line.
+3. **A more engaging page, continued** (Derek, 2026-11-04: look like ESPN-style analytics but more dynamic; easy for non-fans, still useful to fans). Done check: a classmate who does not follow the NBA names one thing a coach does differently within about 10 seconds, and a fan finds a takeaway without opening Method. Open: Derek's look at the strip fix and the where-he-stands chart; a season-by-season graph (needs new model output); let the visitor change the score and time and watch the moves update.
+4. **Game prediction** (classmate feedback, Derek wants it): predict this season's games from the model. Needs its own baseline test (for example the better record wins) before it goes on the page. Head-to-head coach comparison was also suggested.
    Derek's full vision (2026-11-05): enter two teams for an upcoming game, pull injuries and lineups plus history, estimate the winner, and accept Kalshi or Polymarket prices to say whether a bet is worth taking. Agreed caveats: live data needs a backend or a scheduled rebuild; the model must beat market prices after fees on past games before the page calls any bet worth it; the page shows the model's edge and expected value, not how much to stake.
-4. **Build the validation plan below**, starting with the pass-line tests and the end-to-end test. Decide first whether "close game" should include playoffs.
-5. **Keep making the models statistically stronger** (Derek, 2026-10-19: the page is not the end). Candidates: a fully Bayesian check on a subsample; whether drift differs by coach (tested 2026-11-16: cannot tell with four seasons; more seasons would need a download); the foul-trouble open questions below.
-6. Foul-trouble audit, open questions: how big the starter-over-bench gap really is (tested 2026-11-30: RAPM may understate it by up to 1.7x, which scales every foul-trouble cost; a box-score prior or more seasons would narrow it); a direct targeting test would need who each player is guarding, which play-by-play lacks (the foul-kind split, 2026-11-16, found no sign of it).
+5. **Build the validation plan below**, starting with the pass-line tests and the end-to-end test. Decide first whether "close game" should include playoffs.
+6. **Keep making the models statistically stronger** (Derek, 2026-10-19: the page is not the end). Candidates: a fully Bayesian check on a subsample; whether drift differs by coach (tested 2026-11-16: cannot tell with four seasons; more seasons would need a download); the foul-trouble open questions below.
+7. Foul-trouble audit, open questions: how big the starter-over-bench gap really is (tested 2026-11-30: RAPM may understate it by up to 1.7x, which scales every foul-trouble cost; a box-score prior or more seasons would narrow it); a direct targeting test would need who each player is guarding, which play-by-play lacks (the foul-kind split, 2026-11-16, found no sign of it).
 
 ## Validation plan
 
