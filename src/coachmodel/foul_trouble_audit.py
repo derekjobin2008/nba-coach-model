@@ -91,11 +91,12 @@ def foul_handling_cost(league, rows, foul_rate, multipliers, sigma, cap, value_p
 
 
 def audit_coaches(connection: duckdb.DuckDBPyConnection, rng, bootstrap_samples: int = BOOTSTRAP_SAMPLES,
-                  late_multiplier: float = 1.0) -> pd.DataFrame:
+                  late_multiplier: float = 1.0, value_scale: float = 1.0) -> pd.DataFrame:
     """One row per coach with MIN_CLOSE_GAMES+ close games: his revealed foul-trouble
     shares, his starters' value over his bench, and the win probability his foul handling
     costs per starter-game, with a 95% range from resampling his games (no range when
-    bootstrap_samples is 0). late_multiplier scales a starter's edge in the last minutes."""
+    bootstrap_samples is 0). late_multiplier scales a starter's edge in the last minutes;
+    value_scale scales every coach's starter-over-bench value (both for sensitivity checks)."""
     from coachmodel.foul_trouble_effects import EFFECTS_SQL, fourth_quarter_foul_multipliers
     from coachmodel.player_value import SEGMENTS_SQL, STARTER_SQL, coach_value_over_bench, fit_player_values
     from coachmodel.win_probability import WinProbability, load_rows
@@ -126,7 +127,7 @@ def audit_coaches(connection: duckdb.DuckDBPyConnection, rng, bootstrap_samples:
         policy = coach_policy(league, cells_by_quarter(coach_rows))
         uncapped = Player(foul_rate, 0.0, GAME_MINUTES, multipliers)
         cap = int(round(simulate(uncapped, 1.0, policy_chooser(ignore_fouls(policy)), 20_000, rng)["minutes"]))
-        value = max(float(coach_values.get(coach_name, 0.0)), 0.0)
+        value = value_scale * max(float(coach_values.get(coach_name, 0.0)), 0.0)
         fixed_cost, _ = foul_handling_cost(league, coach_rows, foul_rate, multipliers, sigma, cap, FIXED_VALUE_PER_48)
         cost, optimal_gap = foul_handling_cost(league, coach_rows, foul_rate, multipliers, sigma, cap, value,
                                                late_multiplier)
