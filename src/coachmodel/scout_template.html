@@ -145,9 +145,6 @@
   .compare-bar { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 8px;
                  font-size: 0.78rem; color: var(--muted); }
   .compare-bar .bar span { width: 0; transition: width 0.6s ease-out; }
-  .explain { margin-top: 10px; padding: 8px 12px; background: var(--bg); border: none; }
-  .explain summary { font-size: 0.88rem; color: var(--accent); }
-  .explain p { margin: 6px 0 0; font-size: 0.88rem; }
   .flag { display: inline-block; padding: 1px 8px; border-radius: 999px;
           background: var(--accent-soft); color: var(--accent); font-size: 0.78rem; font-weight: 600; }
   .note { margin: 2px 0 0; color: var(--muted); font-size: 0.85rem; }
@@ -368,7 +365,7 @@ function movesSection(coach) {
   section.append(element("h3", {}, "Most likely next moves"));
   const moves = coach.likely_moves;
   if (!moves || !moves.moves.length) {
-    section.append(element("p", {class: "detail"}, "Not enough close-game stoppages to rank his moves."));
+    section.append(element("p", {class: "detail"}, "Too few close finishes to rank his moves."));
     return section;
   }
   section.append(element("p", {class: "detail"},
@@ -397,20 +394,17 @@ function movesSection(coach) {
       });
     item.append(bars);
     item.append(element("span", {class: "compare"},
-      `Range ${percent(move.low)} to ${percent(move.high)} · average coach ${percent(move.league)}` +
-      (move.kind === "substitution" ? " · when he is on the floor" : "")));
+      `Likely ${percent(move.low)} to ${percent(move.high)} · average coach ${percent(move.league)}` +
+      (move.kind === "substitution" ? " · counted only while that player is in the game" : "")));
     list.append(item);
   });
   section.append(list);
   section.append(element("p", {class: "note"},
     "Flagged moves are where this coach's usual habit clearly differs from an average coach. " +
     "Unflagged ones are mostly the game situation, which any coach would respond to the same way."));
-  const explain = element("details", {class: "explain"});
-  explain.append(element("summary", {}, "What do the ranges mean?"),
-    element("p", {}, "Each range is where his real chance most likely sits (95% confidence): a narrow range means " +
-      "the data pins him down, a wide one means fewer examples. \"When he is on the floor\" means the chance a " +
-      "player comes out at a moment he is playing."));
-  section.append(explain);
+  section.append(element("p", {class: "note"},
+    "His true chance is almost certainly inside the likely spread. A narrow spread means many examples " +
+    "to go on; a wide one means few."));
   return section;
 }
 

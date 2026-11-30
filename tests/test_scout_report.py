@@ -118,7 +118,7 @@ def test_link_to_a_coach_and_missing_audit_message():
     card = run_page(render(DATA), "#Wes%20Unseld%20Jr.")
     assert "Makes 29% fewer timeout calls" in card
     assert "Not enough close games to audit" in card
-    assert "Not enough close-game stoppages to rank his moves." in card
+    assert "Too few close finishes to rank his moves." in card
 
 
 @needs_node
@@ -126,10 +126,10 @@ def test_likely_moves_lead_the_card_and_flag_only_coaches_who_differ():
     card = run_page(render(DATA))
     assert card.index("Most likely next moves") < card.index("Makes 53% more timeout calls")
     assert "within 5 points, last 6 minutes of the 4th" in card
-    assert "Call a timeout" in card and "21%" in card and "Range 17% to 26% · average coach 15%" in card
+    assert "Call a timeout" in card and "21%" in card and "Likely 17% to 26% · average coach 15%" in card
     assert card.count("often than the league") == 1  # only the timeout move, where his habit clearly differs
     assert "more often than the league" in card
-    assert "Range 0.3% to 0.6%" in card  # small chances keep a decimal instead of rounding to 0%
+    assert "Likely 0.3% to 0.6%" in card  # small chances keep a decimal instead of rounding to 0%
     assert "NaN" not in card
 
 
@@ -233,7 +233,19 @@ def test_report_opens_with_full_team_name_and_three_stat_tiles():
 def test_moves_show_this_coach_next_to_an_average_coach():
     card = run_page(render(DATA))
     assert "This coach" in card and "Average coach" in card
-    assert "What do the ranges mean?" in card
+
+
+@needs_node
+def test_moves_card_explains_its_ranges_in_plain_words_where_the_reader_is():
+    # A non-fan reading the first card should not hit "stoppage" or "95%" and have to scroll to
+    # "How to read this" at the bottom: the spread is explained in a line on the card, not a fold.
+    moves = run_page(render(DATA)).split("Most likely next moves")[1].split("Timeouts")[0]
+    assert "stoppage" not in moves.lower() and "95%" not in moves and "Range " not in moves
+    assert "Likely 17% to 26% · average coach 15%" in moves
+    assert "His true chance is almost certainly inside the likely spread" in moves
+    assert "What do the ranges mean?" not in moves
+    empty = run_page(render(DATA), "#Wes%20Unseld%20Jr.")
+    assert "Too few close finishes to rank his moves." in empty and "stoppage" not in empty.lower()
 
 
 @needs_node

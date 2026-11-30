@@ -75,7 +75,7 @@ def test_clicking_each_team_shows_the_numbers_the_models_computed(built_page, da
         if model_moves:
             assert card["moves"] == model_moves
         else:
-            assert "Not enough close-game stoppages to rank his moves." in card["card"]
+            assert "Too few close finishes to rank his moves." in card["card"]
         # Too little data for the audit (it needs 100 close games): the page says so instead of breaking.
         assert "Not enough close games to audit his foul-trouble decisions" in card["card"]
     assert any(coach["likely_moves"] and coach["likely_moves"]["moves"] for coach in data["coaches"])

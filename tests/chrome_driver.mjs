@@ -98,7 +98,13 @@ try {
   writeFileSync(1, JSON.stringify(results));
 } finally {
   socket?.close();
+  // Chrome keeps writing to its profile while it shuts down, so deleting the folder right after
+  // kill() sometimes failed with ENOTEMPTY (about 1 run in 6). Wait for it to exit (at most
+  // 5 seconds), then let the delete retry.
+  const exited = new Promise(resolve => chrome.once("exit", resolve));
   chrome.kill();
-  await sleep(200);
-  rmSync(profile, {recursive: true, force: true});
+  let timer;
+  await Promise.race([exited, new Promise(resolve => { timer = setTimeout(resolve, 5000); })]);
+  clearTimeout(timer);
+  rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
 }
