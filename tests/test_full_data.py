@@ -4,6 +4,7 @@ anyone can look up. Skipped on a fresh clone until the data is downloaded and bu
 from pathlib import Path
 
 import duckdb
+import pandas as pd
 import pytest
 
 DATABASE_PATH = Path(__file__).resolve().parents[1] / "data" / "coach.duckdb"
@@ -97,3 +98,27 @@ def test_roster_endpoint_agrees_with_head_coach_table(database):
                             AND replace(n.next_coach, ' Jr.', '') = roster.coach)
     """).fetchall()
     assert disagreements == []
+
+
+@pytest.mark.parametrize("model", ["models/lineup_segments", "models/foul_trouble_effects",
+                                   "models/foul_trouble_coach_policy", "models/timeout_run_effects",
+                                   "08_decision_state"])
+def test_models_give_the_same_answer_every_run(database, model):
+    # Regression: lineup segments, foul-trouble pieces and 3-minute runs read the score at
+    # a clock moment that several plays can share (free throws), and the foul-trouble
+    # queries ordered a player's fouls by time when he can foul twice in one second. Both
+    # let the database pick arbitrarily: about 400 lineup segments' points, and some
+    # players' foul counts, changed from one identical run to the next. Sums of decimals
+    # may still differ in the last digits, so values are compared to 6 decimals; a rounded
+    # column (decision_state's minutes) cannot hide behind that, so its sum is exact.
+    query = (Path(__file__).resolve().parents[1] / "sql" / f"{model}.sql").read_text()
+    query = query.split("CREATE OR REPLACE TABLE decision_state AS")[-1].rstrip().rstrip(";")
+
+    def run():
+        table = database.sql(query).df()
+        table = table.apply(lambda column: column.map(tuple) if column.dtype == object else column)
+        return table.round(6).sort_values(list(table.columns)).reset_index(drop=True)
+
+    first = run()
+    for _ in range(2):
+        pd.testing.assert_frame_equal(run(), first)

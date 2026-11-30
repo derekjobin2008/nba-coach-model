@@ -29,8 +29,11 @@ WITH candidates AS (
       AND NOT (s.called_timeout AND s.has_mandatory_timeout)
 ),
 margins AS (
-    SELECT game_id, team_id, game_seconds_elapsed AS t, action_id, score_margin
+    -- One row per clock moment: the margin after the last play at it (an ASOF JOIN on
+    -- time alone would pick arbitrarily among plays that share a moment).
+    SELECT game_id, team_id, game_seconds_elapsed AS t, arg_max(score_margin, action_id) AS score_margin
     FROM team_state
+    GROUP BY game_id, team_id, game_seconds_elapsed
 )
 SELECT
     c.*,

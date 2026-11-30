@@ -10,7 +10,7 @@ WITH starters AS (
       AND g.season_type = 'Regular Season' AND abs(g.home_points - g.away_points) <= 10
 ),
 foul_times AS (
-    SELECT f.game_id, f.person_id, f.player_fouls, p.game_seconds_elapsed AS t
+    SELECT f.game_id, f.person_id, f.action_id, f.player_fouls, p.game_seconds_elapsed AS t
     FROM personal_fouls AS f JOIN pbp AS p USING (game_id, action_id)
 ),
 foul_intervals AS (
@@ -22,7 +22,8 @@ foul_intervals AS (
     GROUP BY ALL
     UNION ALL
     SELECT ft.game_id, s.team_id, ft.person_id, ft.player_fouls,
-           ft.t, coalesce(lead(ft.t) OVER (PARTITION BY ft.game_id, ft.person_id ORDER BY ft.t), 2880)
+           -- Ordered by play, not only time: a player can foul twice in one second.
+           ft.t, coalesce(lead(ft.t) OVER (PARTITION BY ft.game_id, ft.person_id ORDER BY ft.action_id), 2880)
     FROM foul_times AS ft JOIN starters AS s USING (game_id, person_id)
 ),
 game_minutes AS (

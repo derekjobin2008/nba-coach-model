@@ -27,7 +27,13 @@ lineups AS (
     GROUP BY ALL
 ),
 scores AS (
-    SELECT game_id, game_seconds_elapsed AS t, action_id, score_home, score_away FROM pbp
+    -- One row per clock moment: the score after the last play logged at it. Several plays
+    -- can share a moment (free throws), and an ASOF JOIN on time alone picks among them
+    -- arbitrarily, which changed some segments' points from one run to the next.
+    SELECT game_id, game_seconds_elapsed AS t,
+           arg_max(score_home, action_id) AS score_home, arg_max(score_away, action_id) AS score_away
+    FROM pbp
+    GROUP BY game_id, game_seconds_elapsed
 )
 SELECT
     l.game_id, l.seg_from, l.seg_to,

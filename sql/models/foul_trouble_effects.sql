@@ -7,7 +7,7 @@
 -- Regular season, quarters 1-4, excluding the last 2 minutes of the 4th, where
 -- intentional fouling and end-of-game possessions would dominate.
 WITH foul_times AS (
-    SELECT f.game_id, f.person_id, f.player_fouls, p.game_seconds_elapsed AS t
+    SELECT f.game_id, f.person_id, f.action_id, f.player_fouls, p.game_seconds_elapsed AS t
     FROM personal_fouls AS f JOIN pbp AS p USING (game_id, action_id)
 ),
 players AS (
@@ -21,7 +21,9 @@ foul_intervals AS (
     GROUP BY ALL
     UNION ALL
     SELECT ft.game_id, ft.person_id, p.team_id, ft.player_fouls,
-           ft.t, coalesce(lead(ft.t) OVER (PARTITION BY ft.game_id, ft.person_id ORDER BY ft.t), 2880)
+           -- Ordered by play, not only time: a player can foul twice in one second (52 times),
+           -- and ordering by time alone let the two swap from one run to the next.
+           ft.t, coalesce(lead(ft.t) OVER (PARTITION BY ft.game_id, ft.person_id ORDER BY ft.action_id), 2880)
     FROM foul_times AS ft JOIN players AS p USING (game_id, person_id)
 ),
 quarters AS (
@@ -41,11 +43,14 @@ on_court_pieces AS (
     WHERE least(s.end_seconds, i.t_to, q.q_to) > greatest(s.start_seconds, i.t_from, q.q_from)
 ),
 team_scores AS (
-    -- Each team's score after every play, to read off points scored within a piece.
-    SELECT t.game_id, t.team_id, p.game_seconds_elapsed AS t, t.action_id,
-           CASE WHEN t.is_home THEN p.score_home ELSE p.score_away END AS team_score,
-           CASE WHEN t.is_home THEN p.score_away ELSE p.score_home END AS opponent_score
+    -- Each team's score at every clock moment, to read off points scored within a piece:
+    -- the score after the last play at that moment (one row per moment, so the ASOF JOIN
+    -- below cannot pick arbitrarily among plays that share it).
+    SELECT t.game_id, t.team_id, p.game_seconds_elapsed AS t,
+           arg_max(CASE WHEN t.is_home THEN p.score_home ELSE p.score_away END, t.action_id) AS team_score,
+           arg_max(CASE WHEN t.is_home THEN p.score_away ELSE p.score_home END, t.action_id) AS opponent_score
     FROM team_state AS t JOIN pbp AS p USING (game_id, action_id)
+    GROUP BY t.game_id, t.team_id, p.game_seconds_elapsed
 ),
 pieces_with_scores AS (
     SELECT
