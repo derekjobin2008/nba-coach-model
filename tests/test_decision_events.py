@@ -7,6 +7,7 @@ PACERS_KNICKS_GAME_6 = "0042400306"
 WOLVES_NUGGETS_GAME_7 = "0042300237"
 REGULAR_SEASON_KNICKS_PACERS = "0022400081"
 PACERS_CAVALIERS_DOUBLE_OVERTIME = "0022401189"
+NETS_RAPTORS = "0022400459"  # a team uses all four 4th-quarter timeouts with plays to come
 
 
 def test_carried_forward_score_matches_final_score(database):
@@ -72,14 +73,16 @@ def test_garbage_time_entrants_resolved_from_season_roster(database):
     # Five players checked in late in the Game 6 blowout and never touched the
     # play-by-play again. Four of them recorded stats in the regular-season fixture
     # game, so the season-roster tier resolves them; Achiuwa did not, so he stays NULL.
-    # Likewise Jacob Toppin in the regular-season game: his stats are in games the
-    # fixtures do not include.
+    # Likewise Jacob Toppin in the regular-season game, and Mogbo and Battle, two Raptors
+    # who checked in with 41 seconds left at Toronto: their stats are in games the fixtures
+    # do not include.
     unresolved = database.sql("""
         SELECT game_id, player_in_name FROM decision_events
         WHERE event_type = 'substitution' AND player_in_id IS NULL
         ORDER BY game_id
     """).fetchall()
-    assert unresolved == [(REGULAR_SEASON_KNICKS_PACERS, "Toppin"), (PACERS_KNICKS_GAME_6, "Achiuwa")]
+    assert sorted(unresolved) == sorted([(REGULAR_SEASON_KNICKS_PACERS, "Toppin"), (NETS_RAPTORS, "Mogbo"),
+                                         (NETS_RAPTORS, "Battle"), (PACERS_KNICKS_GAME_6, "Achiuwa")])
     furphy_id = database.sql(f"""
         SELECT player_in_id FROM decision_events
         WHERE game_id = '{PACERS_KNICKS_GAME_6}' AND player_in_name = 'Furphy'
@@ -146,7 +149,7 @@ def test_pacers_second_quarter_timeout_state(database):
 
 def test_five_players_on_court_for_whole_game(database):
     # Stints per team must add up to 5 players x game length. The exceptions are the
-    # two Knicks games with an unresolved entrant (Toppin, Achiuwa; see above).
+    # games with an unresolved entrant (Toppin, Achiuwa and the two Raptors; see above).
     off_by_seconds = database.sql("""
         WITH game_lengths AS (
             SELECT game_id, max(CASE WHEN period <= 4 THEN period * 720
@@ -160,9 +163,10 @@ def test_five_players_on_court_for_whole_game(database):
         HAVING abs(off_by) >= 1
         ORDER BY stints.game_id
     """).fetchall()
-    knicks = 1610612752
+    knicks, raptors = 1610612752, 1610612761
     assert [(game, team) for game, team, _ in off_by_seconds] == [
         (REGULAR_SEASON_KNICKS_PACERS, knicks),
+        (NETS_RAPTORS, raptors),
         (PACERS_KNICKS_GAME_6, knicks),
     ]
 
@@ -319,3 +323,21 @@ def test_no_coach_timeout_is_called_with_none_usable(database):
           AND NOT coalesce(d.likely_mandatory, false)
     """).fetchone()[0]
     assert called_with_none == 0
+
+
+def test_a_team_with_four_fourth_quarter_timeouts_has_none_left(database):
+    # Nets at Raptors (2024-25): a team uses all 4 of its 4th-quarter timeouts with 6 of
+    # its 7 used and 1 in the last 3 minutes, so only the 4-in-the-4th limit leaves it none. Planting a limit of 5 went unnoticed before this game and test
+    # were added (scripts/mutation_check.py).
+    after_fourth, still_usable = database.sql("""
+        WITH fourth_quarter AS (
+            SELECT game_id, team_id, action_id,
+                   row_number() OVER (PARTITION BY game_id, team_id ORDER BY action_id) AS number
+            FROM decision_events WHERE event_type = 'timeout' AND period = 4
+        )
+        SELECT count(*), count(*) FILTER (WHERE s.timeouts_remaining > 0)
+        FROM team_state AS s
+        JOIN fourth_quarter AS f ON f.game_id = s.game_id AND f.team_id = s.team_id AND f.number = 4
+        WHERE s.period = 4 AND s.action_id > f.action_id
+    """).fetchone()
+    assert after_fourth > 0 and still_usable == 0

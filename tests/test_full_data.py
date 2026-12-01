@@ -122,3 +122,20 @@ def test_models_give_the_same_answer_every_run(database, model):
     first = run()
     for _ in range(2):
         pd.testing.assert_frame_equal(run(), first)
+
+
+def test_no_usable_timeouts_after_four_in_the_fourth_quarter(database):
+    # A team may use at most 4 timeouts in the 4th quarter. The fixture games never reach
+    # that limit, so planting a limit of 5 went unnoticed there (scripts/mutation_check.py).
+    after_fourth, still_usable = database.sql("""
+        WITH fourth_quarter AS (
+            SELECT game_id, team_id, action_id,
+                   row_number() OVER (PARTITION BY game_id, team_id ORDER BY action_id) AS number
+            FROM decision_events WHERE event_type = 'timeout' AND period = 4
+        )
+        SELECT count(*), count(*) FILTER (WHERE s.timeouts_remaining > 0)
+        FROM team_state AS s
+        JOIN fourth_quarter AS f ON f.game_id = s.game_id AND f.team_id = s.team_id AND f.number = 4
+        WHERE s.period = 4 AND s.action_id > f.action_id
+    """).fetchone()
+    assert after_fourth > 0 and still_usable == 0

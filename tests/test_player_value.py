@@ -49,3 +49,23 @@ def test_starter_value_over_bench():
     row = starter_value_over_bench(usage, values).iloc[0]
     assert row["starter_value"] == pytest.approx((6 * 2800 + 2 * 2400) / 5200)
     assert row["bench_value"] == pytest.approx((-1 * 1500 + 1 * 900) / 2400)
+
+
+def test_segment_points_match_the_score_after_the_last_play_at_each_end(database):
+    # Several plays can share a clock moment (free throws); a segment ending then owns all
+    # of them, so its points are the score after the last play at its end minus the score
+    # after the last play at its start. Planting "first play" instead went unnoticed until
+    # this test (scripts/mutation_check.py).
+    from coachmodel.player_value import SEGMENTS_SQL
+    segments = database.sql(SEGMENTS_SQL.read_text()).df()
+    plays = database.sql("SELECT game_id, game_seconds_elapsed AS t, action_id, score_home, score_away FROM pbp").df()
+    last = plays.sort_values("action_id").groupby(["game_id", "t"])[["score_home", "score_away"]].last().reset_index()
+    assert (plays.groupby(["game_id", "t"])["score_home"].nunique() > 1).any()  # the fixtures do have shared moments
+
+    def score_at(game_id, moment):
+        before = last[(last["game_id"] == game_id) & (last["t"] <= moment)]
+        return (0, 0) if before.empty else tuple(before.iloc[-1][["score_home", "score_away"]])
+
+    for segment in segments.itertuples():
+        start, end = score_at(segment.game_id, segment.seg_from), score_at(segment.game_id, segment.seg_to)
+        assert (segment.home_points, segment.away_points) == (end[0] - start[0], end[1] - start[1])

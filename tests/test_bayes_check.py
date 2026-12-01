@@ -66,3 +66,31 @@ def test_r_hat_flags_chains_that_disagree():
     agree = rng.normal(0, 1, (2, 1000, 3))
     disagree = agree + np.array([0.0, 2.0])[:, None, None]
     assert split_r_hat(agree).max() < 1.02 and split_r_hat(disagree).min() > 1.5
+
+
+def test_player_effects_are_sampled_as_a_third_level():
+    # Substitutions add a player effect, updated as its own block. The chains should agree,
+    # find each player's true effect, and keep each coach-team total where the fit puts it.
+    rng = np.random.default_rng(5)
+    rows, offset, labels = synthetic(rng, coaches=20)
+    player_effect = rng.normal(0, 0.4, 60)
+    rows["person_id"] = rng.integers(0, 60, len(rows))
+    labels = (rng.random(len(rows)) < 1 / (1 + np.exp(-(offset + rows["true"] + player_effect[rows["person_id"]]))))
+    labels = labels.astype(float)
+    taus = {**TAUS, "player": 0.4}
+    columns = {"coach": "coach_name", "stint": "stint", "player": "person_id"}
+    model = GroupEffects(rows, columns).fit(offset, labels, rows, taus)
+    problem, coach_names, stint_names, player_names = problem_from_rows(rows, offset, labels, with_players=True)
+    assert problem.players == 60
+    starts = [np.array([model.effects[level][n] for n in names])
+              for level, names in [("coach", coach_names), ("stint", stint_names), ("player", player_names)]]
+    chains = [sample(problem, starts[0], starts[1], (0.3, 0.15, 0.4), np.random.default_rng(seed),
+                     sweeps=1500, warm_up=400, start_player=starts[2]) for seed in (6, 7)]
+    assert chains[0]["tau"].shape[1] == 3
+    assert split_r_hat(np.stack([chain["coach"] for chain in chains])).max() < 1.15
+    # Players are found (up to a shift shared with the coach-team totals).
+    found = np.mean([chain["player"].mean(axis=0) for chain in chains], axis=0)
+    assert np.corrcoef(found, player_effect[np.array(player_names)])[0, 1] > 0.9
+    totals = np.concatenate([chain["coach"][:, problem.coach_of_stint] + chain["stint"] for chain in chains])
+    gap = np.abs(totals.mean(axis=0) - (starts[0][problem.coach_of_stint] + starts[1]))
+    assert (gap < totals.std(axis=0)).all()

@@ -43,9 +43,11 @@ def more_or_fewer(ratio: float, noun: str) -> str:
 
 def test_the_pipeline_puts_the_fixture_coaches_on_the_page(built_page):
     _, data = built_page
-    # The regular-season fixture games: Pacers at Knicks and Pacers at Cavaliers (2024-25).
-    assert sorted(coach["name"] for coach in data["coaches"]) == ["Kenny Atkinson", "Rick Carlisle", "Tom Thibodeau"]
-    assert data["games"] == 2
+    # The regular-season fixture games (2024-25): Pacers at Knicks, Pacers at Cavaliers, and
+    # Nets at Raptors (where a team uses all four 4th-quarter timeouts).
+    assert sorted(coach["name"] for coach in data["coaches"]) == [
+        "Darko Rajakovic", "Jordi Fernandez", "Kenny Atkinson", "Rick Carlisle", "Tom Thibodeau"]
+    assert data["games"] == 3
     for coach in data["coaches"]:
         assert 0 < coach["timeouts"]["low"] < coach["timeouts"]["ratio"] < coach["timeouts"]["high"]
         assert 0 < coach["substitutions"]["low"] < coach["substitutions"]["ratio"] < coach["substitutions"]["high"]

@@ -1,0 +1,13 @@
+date,mutation,file,caught,caught_by
+2026-11-30,4th-quarter timeout limit 4 -> 5,sql/07_team_state.sql,True,tests/test_decision_events.py::test_timeouts_remaining_follow_the_late_game_limits
+2026-11-30,"lineup score read at the first play of a moment, not the last",sql/models/lineup_segments.sql,True,tests/test_player_value.py::test_segment_points_match_the_score_after_the_last_play_at_each_end
+2026-11-30,fouls ordered by time again (the run-to-run bug),sql/models/foul_trouble_coach_policy.sql,True,tests/test_full_data.py::test_models_give_the_same_answer_every_run[models/foul_trouble_coach_policy]
+2026-11-30,RAPM segments weighted by minutes only,src/coachmodel/player_value.py,True,tests/test_player_value.py::test_short_segments_are_downweighted
+2026-11-30,starter helps the other team in the MDP,src/coachmodel/foul_trouble.py,True,tests/test_foul_trouble.py::test_a_better_starter_wins_more
+2026-11-30,range check counts one-game coaches again,src/coachmodel/range_check.py,True,tests/test_range_check.py::test_a_coach_with_one_game_in_the_test_season_is_not_checked
+2026-11-30,One season range drops the season-to-season drift,src/coachmodel/coach_effects.py,True,tests/test_page_matches_model.py::test_every_coachs_timeout_numbers_on_the_page_match_a_fresh_fit
+2026-11-30,range low end shifted the wrong way,src/coachmodel/coach_effects.py,True,tests/test_page_matches_model.py::test_every_coachs_timeout_numbers_on_the_page_match_a_fresh_fit
+2026-11-30,close game widened to 50 points,src/coachmodel/scout_report.py,True,tests/test_end_to_end.py::test_clicking_each_team_shows_the_numbers_the_models_computed
+2026-11-30,tile says more when he makes fewer,src/coachmodel/scout_template.html,True,tests/test_scout_report.py::test_report_opens_with_full_team_name_and_three_stat_tiles
+2026-11-30,tile calls a habit real from the wrong end of the range,src/coachmodel/scout_template.html,True,tests/test_scout_report.py::test_report_opens_with_full_team_name_and_three_stat_tiles
+2026-11-30,moves tag flipped (more vs less often than the league),src/coachmodel/scout_template.html,True,tests/test_scout_report.py::test_likely_moves_lead_the_card_and_flag_only_coaches_who_differ
