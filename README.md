@@ -102,6 +102,9 @@ PYTHONPATH=src .venv/bin/python -m coachmodel.starter_gap_check
 PYTHONPATH=src .venv/bin/python -m coachmodel.bayes_check --task timeout
 # The same ranges averaged over the prior spreads, on all games (timeouts ~2 minutes, subs ~50)
 PYTHONPATH=src .venv/bin/python -m coachmodel.spread_averaging --task timeout
+# Game prediction, first step: call each 2025-26 game from earlier games only, against
+# 'home team wins' and 'better record wins' (seconds; appends to reports/benchmark.csv)
+PYTHONPATH=src .venv/bin/python -m coachmodel.game_prediction
 # Plant realistic bugs one at a time and check the tests catch each (about 20 minutes)
 PYTHONPATH=src .venv/bin/python scripts/mutation_check.py
 ```

@@ -69,7 +69,7 @@ def test_every_recorded_run_used_the_same_frozen_test():
 @recorded
 def test_the_latest_coach_model_beats_the_league_model():
     results = pd.read_csv(RESULTS_PATH)
-    for task, runs in results.groupby("task"):
+    for task, runs in results[results["task"].isin(["timeout", "substitution"])].groupby("task"):
         latest = runs[(runs["date"] == runs["date"].iloc[-1]) & (runs["commit"] == runs["commit"].iloc[-1])]
         coach_model = latest.set_index("model").loc["coach model"]
         assert coach_model["compared_with"] == "league model"
@@ -87,3 +87,16 @@ def test_the_pages_95_percent_ranges_contain_about_95_percent_of_next_seasons():
     for task, runs in results.groupby("task"):
         latest = runs.iloc[-1]
         assert 0.90 <= latest["inside_95_range"] <= 0.99, f"{task}: {latest['inside_95_range']:.0%} inside"
+
+
+@recorded
+def test_team_ratings_beat_the_better_record_at_calling_games():
+    # Derek's done line for game prediction (2026-11-30): predicting each 2025-26 game from
+    # earlier games only, team ratings beat "the better record wins" with a range above zero.
+    results = pd.read_csv(RESULTS_PATH)
+    runs = results[results["task"] == "game winner"]
+    assert len(runs) > 0, "run python -m coachmodel.game_prediction"
+    latest = runs[(runs["date"] == runs["date"].iloc[-1]) & (runs["commit"] == runs["commit"].iloc[-1])]
+    ratings = latest.set_index("model").loc["team ratings"]
+    assert ratings["compared_with"] == "better record wins"
+    assert ratings["verdict"] == "better", f"team ratings gain {ratings['gain']:+.2%}"

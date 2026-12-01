@@ -34,3 +34,6 @@ date,commit,task,model,log_loss,compared_with,gain,low,high,verdict,test_from,te
 2026-11-30,bb5da6f,substitution,coach model,0.122399,league model,0.012817,0.0116865,0.0139785,better,2025-10-01,1230,1726909
 2026-11-30,bb5da6f,substitution,season-weighted,0.122475,coach model,-0.000625768,-0.000821266,-0.000423884,worse,2025-10-01,1230,1726909
 2026-11-30,bb5da6f,substitution,carry-over,0.122543,season-weighted,-0.000553898,-0.000613231,-0.000495988,worse,2025-10-01,1230,1726909
+2026-11-30,d168e8c,game winner,home team wins,0.687206,,,,,,2025-10-01,1230,1230
+2026-11-30,d168e8c,game winner,better record wins,0.631101,home team wins,0.081643,0.063668,0.100742,better,2025-10-01,1230,1230
+2026-11-30,d168e8c,game winner,team ratings,0.596339,better record wins,0.0550816,0.0313023,0.0775508,better,2025-10-01,1230,1230
