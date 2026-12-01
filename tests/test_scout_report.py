@@ -23,7 +23,7 @@ class Node {
   setAttribute(key, value) { this.attributes[key] = {name: key, value: String(value)}; }
   getAttribute(key) { return key in this.attributes ? this.attributes[key].value : null; }
   append(...nodes) { this.children.push(...nodes); }
-  replaceChildren() { this.children = []; }
+  replaceChildren(...nodes) { this.children = [...nodes]; }
   addEventListener(event, handler) { this.listeners[event] = handler; }
   scrollIntoView() { scrolledTo.push(this); }
   set textContent(value) { this._text = value; }
@@ -294,3 +294,65 @@ def test_where_he_stands_shows_one_dot_per_coach_and_labels_his_own():
         console.log(strips.length, strips.map(strip => strip.children.filter(dot => dot.getAttribute("class") === "other").length).join(","),
                     strips[0].getAttribute("aria-label"))""")
     assert output.strip() == ("2 3,3 Michael Malone makes 53% more timeout calls than average, the most of 3 coaches")
+
+
+def test_a_situation_sets_the_score_clock_and_usable_timeouts():
+    from coachmodel.scout_report import with_situation
+    rows = pd.DataFrame({"score_margin": [4, -2], "abs_score_margin": [4, 2], "period_seconds_left": [300.0, 200.0],
+                         "game_seconds_elapsed": [2580.0, 2680.0], "is_last_two_minutes": [False, False],
+                         "is_late_and_close": [False, False], "timeouts_remaining": [4, 1], "has_ball": [True, False]})
+    late = with_situation(rows, -3, 60)
+    assert late["score_margin"].tolist() == [-3, -3] and late["abs_score_margin"].tolist() == [3, 3]
+    assert late["game_seconds_elapsed"].tolist() == [2820, 2820]
+    assert late["is_last_two_minutes"].all() and late["is_late_and_close"].all()
+    assert late["timeouts_remaining"].tolist() == [2, 1]  # no more than 2 usable after 2:59
+    assert late["has_ball"].tolist() == [True, False]  # everything else as it was
+    early = with_situation(rows, 8, 360)
+    assert not early["is_late_and_close"].any() and early["timeouts_remaining"].tolist() == [4, 1]
+
+
+SITUATION_DATA = {**DATA, "situations": {"margins": [-3, 0], "seconds": [360, 60]}, "coaches": [
+    {**DATA["coaches"][0], "likely_moves": {**MALONE_MOVES, "moves": [
+        {**MALONE_MOVES["moves"][0], "what_if": [[40, 25, 30, 52], [300, 180, 250, 350], [38, 24, 29, 50], [280, 170, 230, 330]]},
+        {**MALONE_MOVES["moves"][1], "what_if": [[120, 110, 90, 150]] * 4},
+        {**MALONE_MOVES["moves"][2], "what_if": [[4, 4, 3, 6]] * 4},
+    ]}},
+    *DATA["coaches"][1:]]}
+
+PICK_SITUATION = """
+const everything = [];
+(function walk(node) { everything.push(node); (node.children || []).forEach(walk); })(nodes.card);
+const [score, clock] = everything.filter(node => node.tag === "select");
+const back = everything.find(node => node.tag === "button" && node.textContent.includes("Back to his real games"));
+function names(node = nodes.card, found = []) {  // move names in the order shown
+  if (node.getAttribute("class") === "name") found.push(node.textContent);
+  node.children.forEach(child => names(child, found));
+  return found;
+}
+"""
+
+
+@needs_node
+def test_picking_a_situation_updates_and_reranks_his_moves():
+    output = run_page(render(SITUATION_DATA), then=PICK_SITUATION + """
+        score.value = "0"; clock.value = "1"; score.listeners.change();   // down 3, 1:00 left
+        console.log(nodes.card.textContent);
+        console.log("ORDER " + names().join(" | "));
+        clock.value = "0"; clock.listeners.change();                       // down 3, 6:00 left
+        console.log("ORDER " + names().join(" | "));
+        back.listeners.click();
+        console.log("BACK " + nodes.card.textContent);
+    """)
+    late_order, early_order, back = [line for line in output.splitlines() if line.startswith(("ORDER", "BACK"))]
+    assert "If play stops with his team down 3 and 1:00 left in the 4th quarter" in output
+    assert "30%" in output and "Likely 25% to 35% · average coach 18%" in output
+    assert late_order == "ORDER Call a timeout | Take out Aaron Gordon | Take out Russell Westbrook"
+    assert early_order == "ORDER Take out Aaron Gordon | Call a timeout | Take out Russell Westbrook"  # 12% beats 4%
+    assert "The next time play stops in a close game" in back and "If play stops" not in back
+
+
+@needs_node
+def test_moves_without_a_what_if_grid_show_no_controls():
+    card = run_page(render(DATA))
+    assert "What if his team is" not in card
+    assert "What if his team is" in run_page(render(SITUATION_DATA))

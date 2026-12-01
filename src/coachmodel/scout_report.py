@@ -26,7 +26,7 @@ from scipy.special import expit
 from coachmodel.baseline import TASKS
 from coachmodel.build_db import DATABASE_PATH, REPO_ROOT
 from coachmodel.coach_effects import (
-    CHOSEN_TAUS, SEASON_DRIFT_SD, coach_rate_ratios, fit_on_all_games, season_weighted_taus,
+    CHOSEN_TAUS, SEASON_DRIFT_SD, coach_rate_ratios, fit_on_all_games, pooled_log_odds, season_weighted_taus,
 )
 from coachmodel.foul_trouble_audit import audit_coaches, league_foul_trouble_shares
 from coachmodel.spread_averaging import averaged_coach_effects
@@ -42,6 +42,10 @@ CLOSE_GAME_MAX_MARGIN = 5
 CLOSE_GAME_MAX_SECONDS_LEFT = 360
 MIN_PLAYER_STOPPAGES = 30  # a player needs this many close-game stoppages on the floor to be ranked
 TOP_MOVES = 3
+# The moves card's what-if controls: his team's margin and the time left in the 4th.
+SITUATION_MARGINS = [-8, -5, -3, -1, 0, 1, 3, 5, 8]
+SITUATION_SECONDS = [360, 240, 120, 60, 30]
+MAX_TIMEOUTS_LAST_THREE_MINUTES = 2  # NBA rule: at most 2 usable timeouts after 2:59 of the 4th
 
 PLAYERS_PATH = REPO_ROOT / "data" / "raw" / "players.json"
 PLAYER_NAMES_SQL = """
@@ -97,6 +101,28 @@ def latest_close_game(rows: pd.DataFrame) -> np.ndarray:
     return (close & (rows["season"] == rows.groupby("coach_name")["season"].transform("max"))).to_numpy()
 
 
+def with_situation(rows: pd.DataFrame, margin: int, seconds_left: int) -> pd.DataFrame:
+    """The same stoppages with the score and the 4th-quarter clock set to one situation.
+    Every feature that depends on them changes with them (the same definitions as
+    sql/models/*_features.sql); everything else (fouls, minutes, who has the ball) stays as
+    it was. A team cannot have more than 2 usable timeouts in the last 3 minutes."""
+    changed = rows.copy()
+    changed["score_margin"] = margin
+    changed["abs_score_margin"] = abs(margin)
+    changed["period_seconds_left"] = seconds_left
+    changed["game_seconds_elapsed"] = 48 * 60 - seconds_left
+    changed["is_last_two_minutes"] = seconds_left <= 120
+    changed["is_late_and_close"] = seconds_left <= 180 and abs(margin) <= 6
+    if seconds_left < 180 and "timeouts_remaining" in changed:
+        changed["timeouts_remaining"] = changed["timeouts_remaining"].clip(upper=MAX_TIMEOUTS_LAST_THREE_MINUTES)
+    return changed
+
+
+def tenths_of_percent(probability) -> np.ndarray:
+    """Whole tenths of a percent (12.3% -> 123): compact for the page, finer than shown."""
+    return np.round(np.asarray(probability) * 1000).astype(int)
+
+
 def move_probabilities(connection, task_name: str, season_sd: pd.Series) -> pd.DataFrame:
     """Each coach's chance of each move at a close-game stoppage in his latest season,
     averaged over his real stoppages, from the season-weighted fit. Also what an average
@@ -105,19 +131,28 @@ def move_probabilities(connection, task_name: str, season_sd: pd.Series) -> pd.D
     model, rows, offset = fit_on_all_games(connection, task_name, season_weighted_taus(task_name))
     chosen = latest_close_game(rows)
     close_rows = rows[chosen]
-    total = offset[chosen] + model.effects_for(close_rows)
     coach_part = model.effects_for(close_rows, ["coach", "stint", "season"])
     spread = 1.96 * close_rows["coach_name"].map(season_sd).fillna(season_sd.max()).to_numpy()
-    moves = pd.DataFrame({
+    keys = pd.DataFrame({
         "coach_name": close_rows["coach_name"].to_numpy(),
         "season": close_rows["season"].to_numpy(),
         "move": "timeout" if task_name == "timeout" else close_rows["person_id"].to_numpy(),
-        "probability": expit(total), "league": expit(total - coach_part),
-        "low": expit(total - spread), "high": expit(total + spread),
     })
-    grouped = moves.groupby(["coach_name", "season", "move"])
-    summary = grouped[["probability", "league", "low", "high"]].mean()
-    summary["stoppages"] = grouped.size()
+
+    def averaged(total):
+        moves = keys.assign(probability=expit(total), league=expit(total - coach_part),
+                            low=expit(total - spread), high=expit(total + spread))
+        return moves.groupby(["coach_name", "season", "move"])[["probability", "league", "low", "high"]].mean()
+
+    effects = model.effects_for(close_rows)
+    summary = averaged(offset[chosen] + effects)
+    summary["stoppages"] = keys.groupby(["coach_name", "season", "move"]).size()
+    # What-if grid: the same stoppages with the score and clock the visitor picks, one
+    # [probability, league, low, high] per situation, margins outer and times inner.
+    cells = [averaged(pooled_log_odds(model.pooled, with_situation(close_rows, margin, seconds)) + effects)
+             for margin in SITUATION_MARGINS for seconds in SITUATION_SECONDS]
+    grid = np.stack([tenths_of_percent(cell.loc[summary.index].to_numpy()) for cell in cells], axis=1)
+    summary["what_if"] = [cells_for_move.tolist() for cells_for_move in grid]
     if task_name == "substitution":
         summary = summary[summary["stoppages"] >= MIN_PLAYER_STOPPAGES]
     return summary.reset_index()
@@ -140,6 +175,7 @@ def likely_moves(timeout_moves: pd.DataFrame, substitution_moves: pd.DataFrame, 
                 "label": move.label, "kind": move.kind,
                 "probability": float(move.probability), "low": float(move.low), "high": float(move.high),
                 "league": float(move.league), "differs": bool(clearly_differs[move.kind].get(coach_name, False)),
+                "what_if": move.what_if,
             } for move in top.itertuples()],
         }
     return result
@@ -209,6 +245,7 @@ def compute(connection: duckdb.DuckDBPyConnection, min_games: int = MIN_GAMES, p
         "games": int(data_range[2]),
         "audited_coaches": int(len(audit)),
         "close_game": {"max_margin": CLOSE_GAME_MAX_MARGIN, "max_seconds_left": CLOSE_GAME_MAX_SECONDS_LEFT},
+        "situations": {"margins": SITUATION_MARGINS, "seconds": SITUATION_SECONDS},
         "league_foul_trouble": league_foul_trouble_shares(connection),
         "coaches": coaches,
     }

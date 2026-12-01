@@ -134,6 +134,13 @@
   .scale span:last-child { transform: translateX(-100%); }
   .verdict-line { margin: 8px 0 0; font-weight: 600; }
   .moves { list-style: none; margin: 12px 0 4px; padding: 0; display: grid; gap: 10px; }
+  .what-if { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 0; font-size: 0.95rem; }
+  .what-if select { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; min-height: 40px; }
+  .what-if select:focus-visible, .back-to-real:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .back-to-real { font: inherit; color: var(--accent); background: none; border: none; padding: 6px 0;
+    text-decoration: underline; cursor: pointer; min-height: 40px; }
+  .back-to-real[hidden] { display: none; }
   .move { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline;
           padding: 12px 14px; border-radius: 10px; background: var(--bg); }
   .move .rank { font-weight: 800; color: var(--accent); font-size: 1.5rem; line-height: 1; }
@@ -359,6 +366,71 @@ function leagueTag(move) {
   return `${gap > 0 ? "more" : "less"} often than the league`;
 }
 
+function clockText(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function scoreText(margin) {
+  return margin === 0 ? "tied" : `${margin < 0 ? "down" : "up"} ${Math.abs(margin)}`;
+}
+
+// Two dropdowns (his team's score, time left in the 4th) and a way back to his real games.
+// onChange gets {margin, seconds} as indexes into DATA.situations, or null for real games.
+function situationControls(onChange) {
+  const {margins, seconds} = DATA.situations;
+  const row = element("div", {class: "what-if"});
+  const score = element("select", {"aria-label": "His team's score"});
+  margins.forEach((margin, index) => score.append(element("option", {value: String(index)},
+    scoreText(margin).replace(/^./, letter => letter.toUpperCase()))));
+  score.value = String(margins.indexOf(0));
+  const clock = element("select", {"aria-label": "Time left in the 4th quarter"});
+  seconds.forEach((left, index) => clock.append(element("option", {value: String(index)}, clockText(left))));
+  clock.value = String(seconds.indexOf(120));
+  const back = element("button", {type: "button", class: "back-to-real"}, "Back to his real games");
+  back.hidden = true;
+  const changed = () => {
+    back.hidden = false;
+    onChange({margin: Number(score.value), seconds: Number(clock.value)});
+  };
+  score.addEventListener("change", changed);
+  clock.addEventListener("change", changed);
+  back.addEventListener("click", () => { back.hidden = true; onChange(null); });
+  row.append(element("span", {}, "What if his team is"), score, element("span", {}, "with"), clock,
+             element("span", {}, "left?"), back);
+  return row;
+}
+
+// One move's numbers in a chosen situation (stored as whole tenths of a percent).
+function inSituation(move, choice) {
+  const [probability, league, low, high] =
+    move.what_if[choice.margin * DATA.situations.seconds.length + choice.seconds].map(value => value / 1000);
+  return {...move, probability, league, low, high};
+}
+
+function moveItem(move, index, scaleMax) {
+  const item = element("li", {class: "move"});
+  item.append(element("span", {class: "rank"}, String(index + 1)));
+  item.append(element("span", {class: "name"}, move.label), element("span", {class: "chance"}, percent(move.probability)));
+  if (move.differs) item.append(element("span", {class: "flag"}, leagueTag(move)));
+  const bars = element("div", {class: "compare-bars", role: "img",
+    "aria-label": `${percent(move.probability)} for him, ${percent(move.league)} for an average coach`});
+  [["This coach", move.probability, "var(--team-bar)"], ["Average coach", move.league, "var(--league)"]]
+    .forEach(([who, share, color]) => {
+      const row = element("div", {class: "compare-bar"});
+      const bar = element("div", {class: "bar"});
+      const fill = element("span", {style: `background:${color}`});
+      nextFrame(() => fill.setAttribute("style", `background:${color};width:${share / scaleMax * 100}%`));
+      bar.append(fill);
+      row.append(element("span", {}, who), bar);
+      bars.append(row);
+    });
+  item.append(bars);
+  item.append(element("span", {class: "compare"},
+    `Likely ${percent(move.low)} to ${percent(move.high)} · average coach ${percent(move.league)}` +
+    (move.kind === "substitution" ? " · counted only while that player is in the game" : "")));
+  return item;
+}
+
 function movesSection(coach) {
   const section = element("section");
   const close = DATA.close_game;
@@ -368,37 +440,26 @@ function movesSection(coach) {
     section.append(element("p", {class: "detail"}, "Too few close finishes to rank his moves."));
     return section;
   }
-  section.append(element("p", {class: "detail"},
-    `The next time play stops in a close game (within ${close.max_margin} points, last ` +
-    `${close.max_seconds_left / 60} minutes of the 4th quarter): the chance he makes each move, from his ` +
-    `${moves.stoppages.toLocaleString()} such moments in ${moves.season}.`));
-  const scaleMax = Math.max(...moves.moves.flatMap(move => [move.high, move.league])) * 1.05;
+  const intro = element("p", {class: "detail"});
   const list = element("ol", {class: "moves"});
-  moves.moves.forEach((move, index) => {
-    const item = element("li", {class: "move"});
-    item.append(element("span", {class: "rank"}, String(index + 1)));
-    const name = element("span", {class: "name"}, move.label);
-    item.append(name, element("span", {class: "chance"}, percent(move.probability)));
-    if (move.differs) item.append(element("span", {class: "flag"}, leagueTag(move)));
-    const bars = element("div", {class: "compare-bars", role: "img",
-      "aria-label": `${percent(move.probability)} for him, ${percent(move.league)} for an average coach`});
-    [["This coach", move.probability, "var(--team-bar)"], ["Average coach", move.league, "var(--league)"]]
-      .forEach(([who, share, color]) => {
-        const row = element("div", {class: "compare-bar"});
-        const bar = element("div", {class: "bar"});
-        const fill = element("span", {style: `background:${color}`});
-        nextFrame(() => fill.setAttribute("style", `background:${color};width:${share / scaleMax * 100}%`));
-        bar.append(fill);
-        row.append(element("span", {}, who), bar);
-        bars.append(row);
-      });
-    item.append(bars);
-    item.append(element("span", {class: "compare"},
-      `Likely ${percent(move.low)} to ${percent(move.high)} · average coach ${percent(move.league)}` +
-      (move.kind === "substitution" ? " · counted only while that player is in the game" : "")));
-    list.append(item);
-  });
+  const show = choice => {
+    const shown = choice === null ? moves.moves
+      : moves.moves.map(move => inSituation(move, choice)).sort((a, b) => b.probability - a.probability);
+    intro.textContent = choice === null
+      ? `The next time play stops in a close game (within ${close.max_margin} points, last ` +
+        `${close.max_seconds_left / 60} minutes of the 4th quarter): the chance he makes each move, from his ` +
+        `${moves.stoppages.toLocaleString()} such moments in ${moves.season}.`
+      : `If play stops with his team ${scoreText(DATA.situations.margins[choice.margin])} and ` +
+        `${clockText(DATA.situations.seconds[choice.seconds])} left in the 4th quarter: the chance he makes each ` +
+        `move, from his ${moves.stoppages.toLocaleString()} close-game stoppages in ${moves.season} with the ` +
+        `score and clock set to that.`;
+    const scaleMax = Math.max(...shown.flatMap(move => [move.high, move.league])) * 1.05;
+    list.replaceChildren(...shown.map((move, index) => moveItem(move, index, scaleMax)));
+  };
+  section.append(intro);
+  if (DATA.situations && moves.moves.every(move => move.what_if)) section.append(situationControls(show));
   section.append(list);
+  show(null);
   section.append(element("p", {class: "note"},
     "Flagged moves are where this coach's usual habit clearly differs from an average coach. " +
     "Unflagged ones are mostly the game situation, which any coach would respond to the same way."));

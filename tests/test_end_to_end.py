@@ -13,6 +13,7 @@ no name (the model fit crashed), the audit crashed instead of auditing nobody, a
 builder read player names from wherever it was run.
 """
 
+import math
 from pathlib import Path
 
 import pytest
@@ -82,3 +83,30 @@ def test_clicking_each_team_shows_the_numbers_the_models_computed(built_page, da
         assert "Not enough close games to audit his foul-trouble decisions" in card["card"]
     assert any(coach["likely_moves"] and coach["likely_moves"]["moves"] for coach in data["coaches"])
     assert not all(coach["likely_moves"] and coach["likely_moves"]["moves"] for coach in data["coaches"])
+
+
+def test_picking_a_situation_shows_the_models_what_if_numbers(built_page, tmp_path):
+    # The what-if grid comes from re-scoring each coach's real close-game stoppages with
+    # the chosen score and clock; the page must show exactly the grid's number.
+    url, data = built_page
+    situations = data["situations"]
+    margin, seconds = situations["margins"].index(-3), situations["seconds"].index(60)
+    coach = next(coach for coach in data["coaches"] if coach["likely_moves"] and coach["likely_moves"]["moves"])
+    cell = margin * len(situations["seconds"]) + seconds
+    top = max(coach["likely_moves"]["moves"], key=lambda move: move["what_if"][cell][0])
+    [shown] = in_chrome([open_page(url, PHONE), {"run": f"""
+        document.querySelector('.coach-box[data-coach="{coach['name']}"]').click();
+        const [score, clock] = document.querySelectorAll('.what-if select');
+        score.value = "{margin}"; score.dispatchEvent(new Event("change"));
+        clock.value = "{seconds}"; clock.dispatchEvent(new Event("change"));
+        const first = document.querySelector('.move');
+        return {{intro: document.querySelector('.what-if').previousElementSibling.textContent,
+                name: first.querySelector('.name').textContent, chance: first.querySelector('.chance').textContent,
+                back: !document.querySelector('.back-to-real').hidden,
+                fits: document.documentElement.scrollWidth <= innerWidth}};"""}], tmp_path)
+    value = top["what_if"][cell][0] / 10
+    assert shown["intro"].startswith("If play stops with his team down 3 and 1:00 left")
+    assert shown["name"] == top["label"]
+    # The page rounds halves up (JavaScript's Math.round); Python's round() would not.
+    assert shown["chance"] == (f"{value:.1f}%" if value < 1 else f"{math.floor(value + 0.5)}%")
+    assert shown["back"] and shown["fits"]

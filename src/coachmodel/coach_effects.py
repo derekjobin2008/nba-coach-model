@@ -293,9 +293,11 @@ def fit_on_all_games(connection: duckdb.DuckDBPyConnection, task_name: str, taus
     task = TASKS[task_name]
     taus = taus or CHOSEN_TAUS[task_name]
     rows = load_task_rows(connection, task)
-    offset = pooled_log_odds(build_model(task).fit(rows, rows[task.label]), rows)
+    pooled = build_model(task).fit(rows, rows[task.label])
+    offset = pooled_log_odds(pooled, rows)
     columns = {level: LEVEL_COLUMNS[level] for level in taus}
     model = GroupEffects(rows, columns).fit(offset, rows[task.label].to_numpy(), rows, taus)
+    model.pooled = pooled  # kept so changed situations can be scored (the moves card's what-if)
     return model, rows, offset
 
 
