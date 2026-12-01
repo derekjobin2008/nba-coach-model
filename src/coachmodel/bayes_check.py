@@ -1,9 +1,8 @@
 """Full Bayesian check of the coach effects behind the page's ranges.
 
 The page's ranges come from a Laplace approximation with the prior spreads (tau_coach,
-tau_stint) fixed at the values cross-validation chose. A full Bayesian fit also treats
-the spreads as unknown, so a coach with little data could get a wider range there. This
-samples the same model,
+tau_stint) held fixed (CHOSEN_TAUS). A full Bayesian fit also treats the spreads as
+unknown, so the ranges can come out wider. This samples the same model,
     log-odds = pooled log-odds + coach[c] + stint[c, team]
     coach ~ Normal(0, tau_coach^2), stint ~ Normal(0, tau_stint^2), each tau ~ half-Normal(0, 1)
 by Markov chain Monte Carlo (Metropolis within Gibbs):
@@ -14,7 +13,9 @@ by Markov chain Monte Carlo (Metropolis within Gibbs):
   - each tau by a random walk on its log.
 
 Pass line (set before the results were seen): for every coach shown on the page, the
-posterior standard deviation is within 10% of the Laplace joint standard error. The page
+posterior standard deviation is within 10% of the Laplace joint standard error. With the
+cross-validated spreads (0.2, 0.1) it failed, 1.32x as wide, which is why CHOSEN_TAUS now
+come from the evidence (coach_effects.evidence_taus). The page
 adds a game-clustered correction on top of the joint error; that part is not a question
 of priors and is checked separately by coachmodel.range_check.
 
@@ -241,7 +242,7 @@ def main() -> None:
     for column, name in enumerate([level for level in ["coach", "stint", "player"] if level in taus]):
         low, high = np.percentile(tau_draws[:, :, column], [2.5, 97.5])
         print(f"tau_{name:6s} posterior {tau_draws[:, :, column].mean():.3f} ({low:.3f} to {high:.3f}); "
-              f"cross-validation chose {taus[name]}")
+              f"the page uses {taus[name]}")
     within = (shown["sd ratio"] - 1).abs() <= TOLERANCE
     print(f"\ncoaches on the page ({len(shown)}): posterior sd / Laplace joint sd "
           f"median {shown['sd ratio'].median():.2f}, range {shown['sd ratio'].min():.2f} to {shown['sd ratio'].max():.2f}")

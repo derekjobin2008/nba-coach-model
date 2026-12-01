@@ -45,16 +45,22 @@ TAU_GRIDS = {
     "timeout": {"coach": [0.1, 0.2, 0.3, 0.5, 0.8], "stint": [0.01, 0.1, 0.2, 0.4]},
     "substitution": {"coach": [0.1], "stint": [0.1], "player": [0.01, 0.2, 0.4, 0.8]},
 }
-# Spreads chosen by cross-validation in the full-season test (train through 2024-25,
-# test 2025-26); reused when fitting on every game for the scout report, where running
-# the cross-validation again would take about an hour for substitutions.
+# Spreads used for every fit and range. Coach and stint come from the evidence
+# (evidence_taus on all games, rounded), because cross-validation scores predictions,
+# which barely depend on how a coach's lean splits between him and his team, while the
+# Usual habit range does: with the cross-validated 0.2 and 0.1 a full Bayesian fit found
+# the timeout ranges 1.32x too narrow (coachmodel.bayes_check, 2026-11-30). The player
+# spread is still the cross-validated one.
 CHOSEN_TAUS = {
-    "timeout": {"coach": 0.2, "stint": 0.1},
-    "substitution": {"coach": 0.1, "stint": 0.1, "player": 0.4},
+    "timeout": {"coach": 0.25, "stint": 0.125},
+    "substitution": {"coach": 0.2, "stint": 0.14, "player": 0.4},
 }
+# For substitutions the evidence is nearly flat along a ridge (coach 0.10 to 0.23 with
+# coach-team 0.19 to 0.14 all within 1.5 log-units): the data barely separate a coach from
+# his team there, so the split leans on these values more than for timeouts.
 # Season-to-season change in a coach's true effect (sd in log-odds), estimated by
 # coachmodel.range_check on 2022-23 to 2025-26 (coaches with 10+ games in a test season).
-SEASON_DRIFT_SD = {"timeout": 0.109, "substitution": 0.145}
+SEASON_DRIFT_SD = {"timeout": 0.088, "substitution": 0.105}
 # "season" is a coach's departure from his long-run habit in one season; its spread is
 # SEASON_DRIFT_SD, so it is weighted more as that season's games accumulate.
 LEVEL_COLUMNS = {"coach": "coach_name", "stint": "stint", "player": "person_id", "season": "coach_season"}
@@ -63,9 +69,11 @@ BOOTSTRAP_SAMPLES = 2000
 
 
 def fit_group_effects(offset: np.ndarray, labels: np.ndarray,
-                      groups: list[tuple[np.ndarray, int, float]]) -> list[np.ndarray]:
+                      groups: list[tuple[np.ndarray, int, float]], start: np.ndarray | None = None) -> list[np.ndarray]:
     """Maximize the penalized log-likelihood. Each group is (row index into the group's
-    effects, number of effects, prior spread tau). Returns one effect array per group."""
+    effects, number of effects, prior spread tau). Returns one effect array per group.
+    start (all groups' effects end to end) begins the search nearer the answer, which
+    saves time when fitting the same data at nearby spreads."""
     sizes = [count for _, count, _ in groups]
     starts = np.cumsum([0] + sizes)
 
@@ -82,7 +90,7 @@ def fit_group_effects(offset: np.ndarray, labels: np.ndarray,
         ])
         return negative_log_likelihood + penalty, gradient
 
-    result = minimize(objective, np.zeros(starts[-1]), jac=True, method="L-BFGS-B")
+    result = minimize(objective, np.zeros(starts[-1]) if start is None else start, jac=True, method="L-BFGS-B")
     return [result.x[starts[g]:starts[g + 1]] for g in range(len(groups))]
 
 
@@ -98,12 +106,16 @@ class GroupEffects:
         self.columns = columns  # level name -> column holding each row's member of it
         self.members = {level: sorted(train[column].unique()) for level, column in columns.items()}
 
-    def fit(self, offset, labels, rows: pd.DataFrame, taus: dict[str, float]):
+    def fit(self, offset, labels, rows: pd.DataFrame, taus: dict[str, float], start: "GroupEffects | None" = None):
+        """Fit at these spreads; start, a model fit to the same rows, begins the search at
+        its effects."""
         groups = []
         for level, column in self.columns.items():
             number = {name: n for n, name in enumerate(self.members[level])}
             groups.append((rows[column].map(number).to_numpy(), len(self.members[level]), taus[level]))
-        fitted = fit_group_effects(offset, labels, groups)
+        initial = None if start is None else np.concatenate(
+            [[start.effects[level].get(name, 0.0) for name in self.members[level]] for level in self.columns])
+        fitted = fit_group_effects(offset, labels, groups, initial)
         self.effects = {level: dict(zip(self.members[level], values))
                         for level, values in zip(self.columns, fitted)}
         return self
@@ -169,6 +181,45 @@ def coach_standard_errors(model: GroupEffects, rows: pd.DataFrame, offset: np.nd
     return pd.Series(np.sqrt(variance), index=model.members["coach"])
 
 
+def log_evidence(model: GroupEffects, rows: pd.DataFrame, offset: np.ndarray, labels: np.ndarray,
+                 taus: dict[str, float]) -> float:
+    """Laplace approximation to log p(data | spreads), the marginal likelihood, up to a
+    constant: how well these spreads explain the data with the effects integrated out.
+        log-likelihood at the peak - sum(effect^2) / (2 tau^2) - sum(n log tau) - log det(H) / 2
+    where H is the curvature at the peak (as in coach_standard_errors). Larger is better.
+    The model must already be fit with these spreads."""
+    design, slices, parameters = effect_design(model, rows)
+    labels, offset = np.asarray(labels, dtype=float), np.asarray(offset, dtype=float)
+    log_odds = offset + design @ parameters
+    probability = expit(log_odds)
+    log_likelihood = -np.sum(row_log_loss(labels, log_odds))
+    curvature = (design.T @ sparse.diags(probability * (1 - probability)) @ design).toarray()
+    penalty = 0.0
+    for level, level_slice in slices.items():
+        tau = taus[level]
+        curvature[level_slice, level_slice] += np.eye(level_slice.stop - level_slice.start) / tau ** 2
+        penalty += np.sum(parameters[level_slice] ** 2) / (2 * tau ** 2) + (level_slice.stop - level_slice.start) * np.log(tau)
+    _, log_determinant = np.linalg.slogdet(curvature)
+    return float(log_likelihood - penalty - log_determinant / 2)
+
+
+def evidence_taus(offset, labels, rows: pd.DataFrame, columns: dict[str, str], start: dict[str, float]) -> dict[str, float]:
+    """The spreads that maximize log_evidence (empirical Bayes), searched on log scale
+    from start. Cross-validation scores predictions, which barely depend on how a coach's
+    lean splits between him and his team; the evidence does depend on it, so these are
+    the spreads behind the ranges (checked against a full Bayesian fit in bayes_check)."""
+    levels = list(start)
+
+    def negative(log_taus):
+        taus = dict(zip(levels, np.exp(log_taus)))
+        model = GroupEffects(rows, columns).fit(offset, labels, rows, taus)
+        return -log_evidence(model, rows, offset, labels, taus)
+
+    result = minimize(negative, np.log([start[level] for level in levels]), method="Nelder-Mead",
+                      options={"xatol": 0.02, "fatol": 0.5})
+    return {level: float(value) for level, value in zip(levels, np.exp(result.x))}
+
+
 def choose_taus(offset, labels, rows: pd.DataFrame, columns, tau_grid, rng) -> dict[str, float]:
     """Pick the prior spreads that predict held-out games best (K-fold by game)."""
     games = rows["game_id"].unique()
@@ -204,15 +255,18 @@ def pooled_log_odds(model, rows: pd.DataFrame) -> np.ndarray:
 
 
 def coach_rate_ratios(model: GroupEffects, rows: pd.DataFrame, offset: np.ndarray,
-                      uncertainty: pd.Series, label: str) -> pd.DataFrame:
+                      uncertainty: pd.Series, label: str, center_shift: pd.Series | None = None) -> pd.DataFrame:
     """Per coach: his predicted decisions divided by what an average coach would make in
     his exact situations, with a 95% range from shifting his coach effect by +-1.96 times
-    his uncertainty (a standard deviation in log-odds, one per coach)."""
+    his uncertainty (a standard deviation in log-odds, one per coach). center_shift (log-
+    odds per coach) moves the range's center, for an effect estimated another way (the
+    spread-averaged one)."""
     total = offset + model.effects_for(rows)
     coach_effect = rows["coach_name"].map(model.effects["coach"]).to_numpy()
     without_coach = total - coach_effect
     coaches = rows["coach_name"].to_numpy()
     spread = rows["coach_name"].map(uncertainty).to_numpy()
+    center = 0.0 if center_shift is None else rows["coach_name"].map(center_shift).fillna(0.0).to_numpy()
 
     def ratio(shift):
         predicted = pd.Series(expit(without_coach + coach_effect + shift)).groupby(coaches).sum()
@@ -221,23 +275,10 @@ def coach_rate_ratios(model: GroupEffects, rows: pd.DataFrame, offset: np.ndarra
 
     return pd.DataFrame({
         "ratio": ratio(0.0),
-        "low": ratio(-1.96 * spread),
-        "high": ratio(1.96 * spread),
+        "low": ratio(center - 1.96 * spread),
+        "high": ratio(center + 1.96 * spread),
         "decisions": pd.Series(rows[label].to_numpy()).groupby(coaches).sum(),
     })
-
-
-def tendency_and_season_uncertainty(model: GroupEffects, rows: pd.DataFrame, offset: np.ndarray,
-                                    task_name: str) -> tuple[pd.Series, pd.Series]:
-    """Two standard deviations per coach (log-odds):
-        tendency  how precisely his long-run tendency is known: joint, game-clustered
-                  standard error. Decides whether he is clearly different from average.
-        season    where one season of his can land: the tendency's uncertainty plus real
-                  season-to-season change. Passed the rolling-origin check in
-                  coachmodel.range_check (about 95% of next seasons inside the 95% range)."""
-    labels = rows[TASKS[task_name].label].to_numpy()
-    tendency = coach_standard_errors(model, rows, offset, labels, CHOSEN_TAUS[task_name], "clustered")
-    return tendency, np.sqrt(tendency ** 2 + SEASON_DRIFT_SD[task_name] ** 2)
 
 
 def season_weighted_taus(task_name: str) -> dict[str, float]:

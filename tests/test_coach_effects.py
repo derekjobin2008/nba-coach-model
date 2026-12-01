@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from coachmodel.baseline import TASKS
 from coachmodel.coach_effects import GroupEffects, fit_group_effects, load_task_rows, per_coach_count_error
@@ -122,3 +123,58 @@ def test_every_stoppage_gets_its_coach_and_team_even_for_a_team_seen_only_on_the
     rows = load_task_rows(database, TASKS["timeout"])
     assert rows["stint"].notna().all()
     assert "Chris Finch (MIN)" in set(rows["stint"])
+
+
+def test_evidence_finds_the_spreads_the_data_were_drawn_with():
+    # 150 coaches, two thirds with two teams, 1,000 decisions per stint. Compared with the
+    # spreads of the effects actually drawn, which can differ from the 0.3 and 0.15 they
+    # were drawn with.
+    from coachmodel.coach_effects import evidence_taus
+    rng = np.random.default_rng(7)
+    parts, coach_effects, stint_effects = [], [], []
+    for coach in range(150):
+        coach_effects.append(rng.normal(0, 0.3))
+        for team in range(1 + (coach % 3 > 0)):
+            stint_effects.append(rng.normal(0, 0.15))
+            parts.append(pd.DataFrame({"coach_name": f"C{coach}", "stint": f"C{coach} T{team}",
+                                       "true": coach_effects[-1] + stint_effects[-1]}, index=range(1000)))
+    rows = pd.concat(parts, ignore_index=True)
+    offset = rng.normal(-2.5, 1, len(rows))
+    labels = (rng.random(len(rows)) < 1 / (1 + np.exp(-(offset + rows["true"])))).astype(float)
+    found = evidence_taus(offset, labels, rows, {"coach": "coach_name", "stint": "stint"}, {"coach": 0.1, "stint": 0.1})
+    assert found["coach"] == pytest.approx(np.sqrt(np.mean(np.square(coach_effects))), rel=0.25)
+    assert found["stint"] == pytest.approx(np.sqrt(np.mean(np.square(stint_effects))), rel=0.5)
+
+
+def small_problem(seed=11):
+    rng = np.random.default_rng(seed)
+    rows = pd.DataFrame({"coach_name": rng.choice(["A", "B", "C"], 6000), "result": 0})
+    rows["stint"] = rows["coach_name"] + " (X)"
+    offset = rng.normal(-2, 1, len(rows))
+    shift = rows["coach_name"].map({"A": 0.4, "B": 0.0, "C": -0.3}).to_numpy()
+    labels = (rng.random(len(rows)) < 1 / (1 + np.exp(-(offset + shift)))).astype(float)
+    rows["result"] = labels
+    return rows, offset, labels
+
+
+def test_a_warm_start_reaches_the_same_answer():
+    rows, offset, labels = small_problem()
+    columns = {"coach": "coach_name", "stint": "stint"}
+    cold = GroupEffects(rows, columns).fit(offset, labels, rows, {"coach": 0.3, "stint": 0.1})
+    nearby = GroupEffects(rows, columns).fit(offset, labels, rows, {"coach": 0.25, "stint": 0.12})
+    warm = GroupEffects(rows, columns).fit(offset, labels, rows, {"coach": 0.3, "stint": 0.1}, start=nearby)
+    for level in columns:
+        for name, value in cold.effects[level].items():
+            assert warm.effects[level][name] == pytest.approx(value, abs=1e-4)
+
+
+def test_center_shift_moves_the_range_not_the_headline():
+    from coachmodel.coach_effects import coach_rate_ratios
+    rows, offset, labels = small_problem()
+    model = GroupEffects(rows, {"coach": "coach_name"}).fit(offset, labels, rows, {"coach": 0.3})
+    spread = pd.Series(0.05, index=["A", "B", "C"])
+    plain = coach_rate_ratios(model, rows, offset, spread, "result")
+    moved = coach_rate_ratios(model, rows, offset, spread, "result", center_shift=pd.Series({"A": -0.2}))
+    assert np.allclose(moved["ratio"], plain["ratio"])
+    assert moved.loc["A", "high"] < plain.loc["A", "high"] and moved.loc["A", "low"] < plain.loc["A", "low"]
+    assert np.allclose(moved.loc[["B", "C"], ["low", "high"]], plain.loc[["B", "C"], ["low", "high"]])

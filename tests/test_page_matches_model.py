@@ -35,3 +35,14 @@ def test_every_coachs_timeout_numbers_on_the_page_match_a_fresh_fit():
                 stale.append(f"{coach['name']} {key}: page {shown:.4f}, model {computed:.4f}")
     assert len(page["coaches"]) > 40
     assert stale == [], "rebuild the page (python -m coachmodel.scout_report):\n" + "\n".join(stale[:10])
+
+
+def test_every_usual_habit_range_sits_inside_its_one_season_range():
+    # One season adds year-to-year change to the Usual habit uncertainty around the same
+    # center, so it must contain it. When Usual habit moved to the spread-averaged center
+    # and One season did not, 12 timeout ranges poked out on the side toward average.
+    published = (ROOT / "docs" / "index.html").read_text()
+    page = json.loads(re.search(r"^const DATA = (.*);$", published, re.M).group(1))
+    outside = [f"{coach['name']} {task}" for coach in page["coaches"] for task in ("timeouts", "substitutions")
+               if not coach[task]["low"] <= coach[task]["tendency_low"] < coach[task]["tendency_high"] <= coach[task]["high"]]
+    assert outside == []

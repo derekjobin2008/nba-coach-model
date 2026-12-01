@@ -26,9 +26,10 @@ from scipy.special import expit
 from coachmodel.baseline import TASKS
 from coachmodel.build_db import DATABASE_PATH, REPO_ROOT
 from coachmodel.coach_effects import (
-    coach_rate_ratios, fit_on_all_games, season_weighted_taus, tendency_and_season_uncertainty,
+    CHOSEN_TAUS, SEASON_DRIFT_SD, coach_rate_ratios, fit_on_all_games, season_weighted_taus,
 )
 from coachmodel.foul_trouble_audit import audit_coaches, league_foul_trouble_shares
+from coachmodel.spread_averaging import averaged_coach_effects
 
 CACHE_PATH = REPO_ROOT / "data" / "scout_data.json"
 TEMPLATE_PATH = Path(__file__).with_name("scout_template.html")
@@ -73,10 +74,17 @@ def task_summary(connection, task_name: str) -> tuple[pd.DataFrame, pd.Series, p
     """Per-coach rate ratios, per-stint rate ratios, and each coach's one-season
     uncertainty (log-odds)."""
     model, rows, offset = fit_on_all_games(connection, task_name)
-    tendency, season = tendency_and_season_uncertainty(model, rows, offset, task_name)
     label = TASKS[task_name].label
-    ratios = coach_rate_ratios(model, rows, offset, season, label)
-    tendency_ratios = coach_rate_ratios(model, rows, offset, tendency, label)
+    # Both ranges come from the coach effect averaged over how unsure the prior spreads are,
+    # which matched a full Bayesian fit (coachmodel.spread_averaging, bayes_check): Usual
+    # habit (and so "A real habit") from its uncertainty, One season from that plus the
+    # year-to-year drift around the same center, so One season always contains Usual habit.
+    # With the averaged error the drift's rolling-origin check still holds about 95%
+    # (estimated from reports/range_check_pairs_*.csv: timeouts 96%, substitutions 94%).
+    averaged = averaged_coach_effects(model, rows, offset, rows[label].to_numpy(), CHOSEN_TAUS[task_name])
+    season = np.sqrt(averaged["sd"] ** 2 + SEASON_DRIFT_SD[task_name] ** 2)
+    ratios = coach_rate_ratios(model, rows, offset, season, label, center_shift=averaged["shift"])
+    tendency_ratios = coach_rate_ratios(model, rows, offset, averaged["sd"], label, center_shift=averaged["shift"])
     ratios["tendency_low"], ratios["tendency_high"] = tendency_ratios["low"], tendency_ratios["high"]
     return ratios, stint_rate_ratios(model, rows, offset), season
 

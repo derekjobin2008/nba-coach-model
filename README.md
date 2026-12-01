@@ -95,6 +95,15 @@ PYTHONPATH=src .venv/bin/python -m coachmodel.foul_trouble_audit
 PYTHONPATH=src .venv/bin/python -m coachmodel.foul_trouble_minutes
 # First claim: pooled model + partially pooled head-coach effects, scored on held-out games
 PYTHONPATH=src .venv/bin/python -m coachmodel.coach_effects --task timeout --test-from 2025-03-01
+# Are starters worth more late in close games? Does RAPM understate starters over bench?
+PYTHONPATH=src .venv/bin/python -m coachmodel.close_late_value
+PYTHONPATH=src .venv/bin/python -m coachmodel.starter_gap_check
+# Full Bayesian check of the ranges (timeouts ~17 minutes; substitutions on 30% of games ~75 minutes)
+PYTHONPATH=src .venv/bin/python -m coachmodel.bayes_check --task timeout
+# The same ranges averaged over the prior spreads, on all games (timeouts ~2 minutes, subs ~50)
+PYTHONPATH=src .venv/bin/python -m coachmodel.spread_averaging --task timeout
+# Plant realistic bugs one at a time and check the tests catch each (about 20 minutes)
+PYTHONPATH=src .venv/bin/python scripts/mutation_check.py
 ```
 
 Feature queries live in `sql/models/` (read by the model code, not part of the build).
@@ -102,7 +111,7 @@ Feature queries live in `sql/models/` (read by the model code, not part of the b
 ## Scout report page
 
 ```bash
-# Fit the models on every game and build docs/index.html (about 40 minutes)
+# Fit the models on every game and build docs/index.html (about 25 minutes)
 PYTHONPATH=src .venv/bin/python -m coachmodel.scout_report
 # Restyle only: rebuild the page from the cached results in data/scout_data.json
 PYTHONPATH=src .venv/bin/python -m coachmodel.scout_report --render

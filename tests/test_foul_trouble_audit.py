@@ -49,7 +49,7 @@ def test_benching_less_for_foul_trouble_costs_less():
 
 def test_too_few_close_games_means_no_audited_coaches_not_a_crash(database):
     # The three fixture games give nobody the 100 close games the audit needs. The page then
-    # says "Not audited"; before, the player-value fit crashed first (5 folds, 1 game).
+    # says "Not measured"; before, the player-value fit crashed first (5 folds, 1 game).
     from coachmodel.foul_trouble_audit import AUDIT_COLUMNS, audit_coaches
 
     audit = audit_coaches(database, np.random.default_rng(0))

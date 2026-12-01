@@ -225,8 +225,21 @@ def test_report_opens_with_full_team_name_and_three_stat_tiles():
     card = run_page(render(DATA))
     assert card.startswith("Michael Malone Denver Nuggets 2021-22 to 2024-25 · 300 games")
     assert "Timeouts +53% more timeouts than an average coach A real habit" in card
-    assert "Subs −10% fewer subs than an average coach Within normal range" in card
-    assert "Foul trouble −0.47 wins a season from benching players in foul trouble A real effect" in card
+    assert "Substitutions −10% fewer player swaps than an average coach Could be chance" in card
+    assert ("Foul trouble −0.47 wins in an 82-game season, from resting players near the 6-foul limit "
+            "A real effect") in card
+
+
+@needs_node
+def test_tiles_use_words_a_non_fan_already_knows():
+    # Derek's done line (2026-11-30): someone who does not follow basketball reads the three
+    # tiles and says what each means and whether it is a real habit or could be chance.
+    tiles = run_page(render(DATA)).split("Most likely next moves")[0]
+    for jargon in ["Subs ", "subs ", "foul trouble A", "benching", "normal range", "usual habit"]:
+        assert jargon not in tiles
+    assert tiles.count("Could be chance") + tiles.count("A real") == 3
+    unmeasured = run_page(render(DATA), "#Wes%20Unseld%20Jr.").split("Most likely next moves")[0]
+    assert "not enough close games to measure Not measured" in unmeasured and "audit" not in unmeasured.lower()
 
 
 @needs_node
