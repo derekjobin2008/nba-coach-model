@@ -253,7 +253,7 @@ def compute(connection: duckdb.DuckDBPyConnection, min_games: int = MIN_GAMES, p
     audit["cost rank"] = audit["cost per starter-game"].rank().astype(int)  # 1 = costs the most
     games = connection.sql(COACH_GAMES_SQL).df()
     data_range = connection.sql(
-        "SELECT min(season), max(season), count(DISTINCT game_id) FROM games JOIN pbp USING (game_id) "
+        "SELECT min(season), max(season), count(DISTINCT game_id), max(game_date) FROM games JOIN pbp USING (game_id) "
         "WHERE season_type = 'Regular Season'").fetchone()
 
     coaches = []
@@ -298,6 +298,7 @@ def compute(connection: duckdb.DuckDBPyConnection, min_games: int = MIN_GAMES, p
     return {
         "seasons": f"{data_range[0]} to {data_range[1]}",
         "games": int(data_range[2]),
+        "latest_game": data_range[3].isoformat(),  # the page says how current it is
         "audited_coaches": int(len(audit)),
         "close_game": {"max_margin": CLOSE_GAME_MAX_MARGIN, "max_seconds_left": CLOSE_GAME_MAX_SECONDS_LEFT},
         "situations": {"margins": SITUATION_MARGINS, "seconds": SITUATION_SECONDS},

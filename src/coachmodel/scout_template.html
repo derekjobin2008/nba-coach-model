@@ -418,9 +418,9 @@
   </header>
 
   <section class="standouts" id="standouts" aria-labelledby="standouts-title" hidden>
-    <h2 id="standouts-title">Today's standouts</h2>
+    <h2 id="standouts-title">Standout habits</h2>
     <div class="standout-grid" id="standout-grid"></div>
-    <p class="note">Only habits the data clearly separates from an average coach. Tap one to see his card.</p>
+    <p class="note">Over all his games, not one night: only habits the data clearly separates from an average coach. Tap one to see his card.</p>
   </section>
 
   <div class="picker" id="picker">
@@ -1026,8 +1026,8 @@ function showCoach(name) {
   history.replaceState(null, "", `#${encodeURIComponent(coach.name)}`);
 }
 
-// Today's coaches whose habit clearly differs from an average coach (the "A real habit" test on
-// his tiles), the most extreme one of each kind, so a first-time visitor sees something a coach
+// Current coaches (as of the latest season in the data) whose habit clearly differs from an
+// average coach (the "A real habit" test on his tiles), the most extreme one of each kind, so a first-time visitor sees something a coach
 // really does differently before picking anyone. A kind with no clear standout is left out.
 function standoutPicks() {
   const today = DATA.coaches.filter(coach => coach.name in currentTeamOf);
@@ -1295,10 +1295,19 @@ function nickname(team) {
   return name === "Portland Trail Blazers" ? "Trail Blazers" : name.split(" ").pop();
 }
 
+// "2026-04-12" -> "April 12, 2026", read as a calendar date (not shifted by the visitor's time zone).
+function dayName(isoDate) {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August",
+                  "September", "October", "November", "December"];
+  return `${months[month - 1]} ${day}, ${year}`;
+}
+
 function start() {
   openingTipOff();
   document.getElementById("data-line").textContent =
-    `Regular seasons ${DATA.seasons}, ${DATA.games.toLocaleString()} games.`;
+    `Regular seasons ${DATA.seasons}, ${DATA.games.toLocaleString()} games` +
+    (DATA.latest_game ? `, through ${dayName(DATA.latest_game)}.` : ".");
   currentTeamOf = Object.fromEntries(Object.entries(DATA.current_coaches).map(([team, name]) => [name, team]));
   standouts();
   leagueMap();

@@ -73,7 +73,7 @@ MALONE_MOVES = {"season": "2024-25", "stoppages": 412, "moves": [
 
 
 DATA = {
-    "seasons": "2021-22 to 2025-26", "games": 6150, "audited_coaches": 25,
+    "seasons": "2021-22 to 2025-26", "games": 6150, "latest_game": "2026-04-12", "audited_coaches": 25,
     "close_game": {"max_margin": 5, "max_seconds_left": 360},
     "league_foul_trouble": {"Q1 2 fouls": 0.2, "Q3 4 fouls": 0.23, "Q4 5 fouls": 0.66},
     "coaches": [
@@ -157,7 +157,7 @@ STANDOUT_DATA = {**DATA, "coaches": [*DATA["coaches"], coach("Former Coach", 2.4
 
 
 @needs_node
-def test_standouts_show_todays_clearest_habits_and_open_the_coach():
+def test_standouts_show_the_clearest_habits_and_open_the_coach():
     output = run_page(render(STANDOUT_DATA), then="""
         const boxes = nodes["standout-grid"].children;
         console.log(boxes.map(box => box.textContent).join(" | "));
@@ -543,3 +543,13 @@ def test_substitutions_show_each_season_too():
     assert "Season by season" in substitutions
     assert "2024-25 +10% (+2% to +19%)" in substitutions and "2025-26 +40% (+30% to +51%)" in substitutions
     assert "Season by season" not in page.split("Substitutions")[-2]  # no timeout seasons given
+
+
+@needs_node
+def test_the_page_says_how_current_its_data_is_and_never_calls_itself_today():
+    # Derek, 2026-12-07: "Today's standouts" listed coaches whose teams had not played; the data
+    # ended at the 2025-26 regular season, so the page must say where it stops.
+    page = render(DATA)
+    assert "Today" not in page
+    assert run_page(page, then='console.log(nodes["data-line"].textContent)').strip().endswith(
+        "6,150 games, through April 12, 2026.")
