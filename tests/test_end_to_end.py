@@ -110,3 +110,23 @@ def test_picking_a_situation_shows_the_models_what_if_numbers(built_page, tmp_pa
     # The page rounds halves up (JavaScript's Math.round); Python's round() would not.
     assert shown["chance"] == (f"{value:.1f}%" if value < 1 else f"{math.floor(value + 0.5)}%")
     assert shown["back"] and shown["fits"]
+
+
+def test_the_who_would_win_card_shows_the_models_chances(built_page, tmp_path):
+    # The fixture seasons have no held-out games, so the card says it has no track record
+    # yet instead of breaking; the chances still follow the fitted ratings.
+    url, data = built_page
+    prediction = data["game_prediction"]
+    home, away = sorted(prediction["ratings"])[:2]
+    gap = prediction["ratings"][home] - prediction["ratings"][away]
+    expected = 1 / (1 + math.exp(-(prediction["home_edge"] + prediction["slope"] * gap)))
+    [shown] = in_chrome([open_page(url, PHONE), {"run": f"""
+        document.querySelector('#matchup .team-choice[data-team="{home}"]').click();
+        document.querySelector('#matchup .team-choice[data-team="{away}"]').click();
+        return {{chances: [...document.querySelectorAll('#matchup .chance')].map(node => node.textContent),
+                text: document.getElementById('matchup').textContent,
+                fits: document.documentElement.scrollWidth <= innerWidth}};"""}], tmp_path)
+    home_percent = math.floor(expected * 100 + 0.5)  # JavaScript's Math.round; the two add to 100
+    assert shown["chances"] == [f"{home_percent}%", f"{100 - home_percent}%"]
+    assert "No held-out season to check calls like this against yet." in shown["text"]
+    assert shown["fits"]

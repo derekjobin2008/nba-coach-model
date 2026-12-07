@@ -8,11 +8,14 @@ import re
 import shutil
 import subprocess
 
+import numpy as np
 import pandas as pd
 import pytest
+from scipy.special import expit, logit
 
 from coachmodel import scout_report
-from coachmodel.scout_report import latest_close_game, render, without_missing
+from coachmodel.coach_effects import LEVEL_COLUMNS, GroupEffects
+from coachmodel.scout_report import habit_seasons, latest_close_game, render, seasons_for_page, without_missing
 
 FAKE_BROWSER = """
 class Node {
@@ -33,7 +36,9 @@ const scrolledTo = [];
 const nodes = {"data-line": new Node("p"), "current-coaches": new Node("div"), "former-coaches": new Node("div"),
                "former-group": new Node("details"), "former-summary": new Node("summary"),
                "picker": new Node("div"), "show-all": new Node("button"),
-               "card": new Node("article")};
+               "card": new Node("article"), "matchup": new Node("section"),
+               "standouts": new Node("section"), "standout-grid": new Node("div"),
+               "league-map": new Node("section"), "map-frame": new Node("div")};
 nodes.picker.setAttribute("class", "picker");  // as in the page's HTML
 function clickCoach(name) {
   [...nodes["current-coaches"].children, ...nodes["former-coaches"].children]
@@ -147,6 +152,61 @@ def test_close_game_uses_the_two_settings_and_each_coachs_latest_season(monkeypa
     assert latest_close_game(rows).tolist()[2]
 
 
+STANDOUT_DATA = {**DATA, "coaches": [*DATA["coaches"], coach("Former Coach", 2.4, None, team="CHI")],
+                  "current_coaches": {"BOS": "Joe Mazzulla", "DEN": "Michael Malone", "WAS": "Wes Unseld Jr."}}
+
+
+@needs_node
+def test_standouts_show_todays_clearest_habits_and_open_the_coach():
+    output = run_page(render(STANDOUT_DATA), then="""
+        const boxes = nodes["standout-grid"].children;
+        console.log(boxes.map(box => box.textContent).join(" | "));
+        console.log("HIDDEN " + nodes.standouts.hidden);
+        boxes[1].listeners.click();
+        console.log("OPENED " + nodes.card.textContent.slice(0, 20));""")
+    shown, hidden, opened = output.strip().split("\n")
+    assert shown.split(" | ") == [
+        "Most timeouts +53% more timeouts than an average coach DEN Michael Malone Nuggets",
+        "Fewest timeouts −29% fewer timeouts than an average coach WAS Wes Unseld Jr. Wizards",
+        "Costliest foul habit −0.47 wins a season his foul-trouble benching costs "
+        "DEN Michael Malone Nuggets"]
+    # Mazzulla (exactly average) and substitutions (every range crosses average) have no standout,
+    # and a former coach never does, however clear his habit.
+    assert hidden == "HIDDEN false"
+    assert opened.startswith("OPENED Wes Unseld Jr.")
+
+
+@needs_node
+def test_standouts_stay_hidden_when_no_current_coach_clearly_differs():
+    output = run_page(render(DATA), then='console.log(nodes["standout-grid"].children.length, nodes.standouts.hidden)')
+    assert output.strip() == "0 true"
+
+
+@needs_node
+def test_the_league_map_places_every_coach_and_rings_the_one_shown():
+    output = run_page(render(STANDOUT_DATA), then="""
+        const dots = nodes["map-frame"].children.filter(node => (node.getAttribute("class") || "").startsWith("map-dot"));
+        const place = name => dots.find(dot => dot.getAttribute("data-coach") === name);
+        const where = name => place(name).getAttribute("style").split(";").slice(0, 2).join(";");
+        console.log(dots.length, nodes["league-map"].hidden);
+        console.log(where("Joe Mazzulla") + " | " + where("Michael Malone") + " | " + where("Wes Unseld Jr."));
+        console.log(place("Former Coach").getAttribute("class") + " | " + place("Michael Malone").getAttribute("class"));
+        place("Joe Mazzulla").listeners.click();
+        console.log(place("Joe Mazzulla").getAttribute("class") + " | " + place("Michael Malone").getAttribute("class") +
+                    " | " + nodes["map-frame"].children.at(-1).textContent);""")
+    count, places, kinds, after_click = output.strip().split("\n")
+    assert count == "4 false"
+    # Mazzulla's timeouts are exactly average (the middle across); every coach here makes 10% fewer
+    # substitutions (below the middle). Malone calls more timeouts (right); Unseld fewer (left).
+    mazzulla, malone, unseld = places.split(" | ")
+    assert mazzulla.startswith("left:50%;") and float(mazzulla.split("top:")[1].rstrip("%")) > 50
+    malone_x, malone_y = (float(part.split(":")[1].rstrip("%")) for part in malone.split(";"))
+    unseld_x = float(unseld.split(";")[0].split(":")[1].rstrip("%"))
+    assert malone_x > 50 and malone_y > 50 and unseld_x < 50
+    assert kinds == "map-dot former | map-dot picked"  # Malone has the most games, so his card opens first
+    assert after_click == "map-dot picked | map-dot | Joe Mazzulla"
+
+
 @needs_node
 def test_coaches_are_picked_by_team_with_former_coaches_kept_apart():
     picker = run_page(render(DATA), then='console.log(nodes["current-coaches"].textContent + " | " + '
@@ -240,6 +300,17 @@ def test_tiles_use_words_a_non_fan_already_knows():
     assert tiles.count("Could be chance") + tiles.count("A real") == 3
     unmeasured = run_page(render(DATA), "#Wes%20Unseld%20Jr.").split("Most likely next moves")[0]
     assert "not enough close games to measure Not measured" in unmeasured and "audit" not in unmeasured.lower()
+
+
+@needs_node
+def test_tiles_say_they_describe_habits_not_how_good_he_is():
+    # Derek (2026-12-02): the tiles put a named coach next to numbers that read like a
+    # verdict on his job. A line right under them says what they measure, and that foul
+    # trouble is the one score that judges a choice, against a model with limits.
+    tiles = run_page(render(DATA)).split("Most likely next moves")[0]
+    assert "not whether it's right or whether he's a good coach" in tiles
+    assert "Foul trouble is the one score that judges a choice" in tiles
+    assert tiles.index("A real effect") < tiles.index("not whether it's right")
 
 
 @needs_node
@@ -356,3 +427,119 @@ def test_moves_without_a_what_if_grid_show_no_controls():
     card = run_page(render(DATA))
     assert "What if his team is" not in card
     assert "What if his team is" in run_page(render(SITUATION_DATA))
+
+
+MATCHUP_DATA = {**DATA, "game_prediction": {
+    "season": "2025-26", "home_edge": 0.25, "slope": 0.13, "ratings": {"BOS": 7.0, "WAS": -11.0, "DEN": 0.0},
+    "test_season_games": 1230, "test_accuracy": 0.69,
+    "calibration": [{"low": 0.5, "high": 0.55, "games": 219, "favorite_won": 0.57},
+                    {"low": 0.9, "high": 1.0, "games": 22, "favorite_won": 0.82}]}}
+
+PICK_TEAMS = """
+const [title, line, slots, chooser, result] = nodes.matchup.children;
+const choice = team => chooser.children[1].children.find(button => button.getAttribute("data-team") === team);
+const swap = slots.children[1];
+"""
+
+
+@needs_node
+def test_picking_two_teams_shows_each_chance_and_the_track_record():
+    # Derek (2026-12-06): pick two teams in two taps and see who's favored at once, no dropdowns.
+    # Boston at home to Washington: gap 18 points, log-odds 0.25 + 0.13 x 18 = 2.59, so 93%.
+    output = run_page(render(MATCHUP_DATA), then=PICK_TEAMS + """
+        console.log("NONE " + nodes.matchup.textContent);
+        choice("BOS").listeners.click();
+        console.log("ONE " + nodes.matchup.textContent + " | WAS-BOS-OFF " + choice("BOS").getAttribute("disabled"));
+        choice("WAS").listeners.click();
+        console.log("TWO " + nodes.matchup.textContent + " | CHOOSER-HIDDEN " + chooser.hidden);
+        swap.listeners.click();
+        console.log("SWAP " + nodes.matchup.textContent);
+    """)
+    none, one, two, swapped = (next(line for line in output.splitlines() if line.startswith(tag))
+                               for tag in ("NONE", "ONE", "TWO", "SWAP"))
+    assert "Pick the home team" in none and "Pick both teams to see who's favored." in none and "%" not in none
+    assert "Pick the visiting team" in one and "%" not in one and "WAS-BOS-OFF " in one and "WAS-BOS-OFF null" not in one
+    assert "93% Boston Celtics (at home)" in two and "7% Washington Wizards (away)" in two
+    assert "Boston Celtics favored." in two and "CHOOSER-HIDDEN true" in two
+    assert "favorites given 90% to 100% won 82% of 22 games" in two
+    assert "11% Washington Wizards (at home)" in swapped and "89% Boston Celtics (away)" in swapped
+
+
+@needs_node
+def test_the_benches_put_both_coaches_side_by_side_and_open_their_cards():
+    # Classmate feedback: compare two coaches head to head. Denver at home to Boston.
+    data = {**MATCHUP_DATA, "current_coaches": {"BOS": "Joe Mazzulla", "DEN": "Michael Malone"}}
+    output = run_page(render(data), then=PICK_TEAMS + """
+        choice("DEN").listeners.click();
+        choice("BOS").listeners.click();
+        const tape = result.children[result.children.length - 1];
+        console.log("TAPE " + tape.textContent);
+        console.log("BOLD " + tape.children.slice(2, 5).map(row =>
+            row.children.filter(cell => cell.getAttribute("class") === "tape-value clear").map(cell => cell.textContent).join(",")).join(" / "));
+        tape.children[1].children[0].children[1].listeners.click();
+        console.log("OPENED " + nodes.card.textContent.slice(0, 20));
+        slots.children[2].listeners.click();
+        choice("WAS").listeners.click();
+        console.log("NOBODY " + result.children[result.children.length - 1].textContent);
+    """)
+    tape, bold, opened, nobody = (next(line for line in output.splitlines() if line.startswith(tag))
+                                  for tag in ("TAPE", "BOLD", "OPENED", "NOBODY"))
+    assert "The benches DEN Michael Malone vs BOS Joe Mazzulla" in tape
+    assert "+53% Timeouts +0%" in tape and "−10% Substitutions −10%" in tape and "−0.47 wins Foul trouble –" in tape
+    assert bold == "BOLD +53% /  / −0.47 wins"  # only Malone's real habits are bold
+    assert opened.startswith("OPENED Michael Malone")
+    assert "BOS Joe Mazzulla" not in nobody and "No coach data" in nobody  # Washington has no coach in the data
+
+
+@needs_node
+def test_no_ratings_means_no_matchup_card():
+    assert run_page(render(DATA), then="console.log(nodes.matchup.children.length)").strip() == "0"
+
+
+def fitted_with_season_effects(season_effects: dict[str, float], stoppages: dict[str, int]):
+    """A stand-in for fit_on_all_games: one coach on one team, every stoppage at a 10% base
+    chance, his usual effect 0 and the given departure in each season."""
+    seasons = [season for season, count in stoppages.items() for _ in range(count)]
+    rows = pd.DataFrame({"coach_name": "Joe Mazzulla", "stint": "Joe Mazzulla (BOS)", "season": seasons})
+    rows["coach_season"] = rows["coach_name"] + " " + rows["season"]
+    model = GroupEffects(rows, {level: LEVEL_COLUMNS[level] for level in ("coach", "stint", "season")})
+    model.effects = {"coach": {"Joe Mazzulla": 0.0}, "stint": {"Joe Mazzulla (BOS)": 0.0},
+                     "season": {f"Joe Mazzulla {season}": effect for season, effect in season_effects.items()}}
+    return model, rows, np.full(len(rows), logit(0.1))
+
+
+def test_each_season_compares_his_calls_with_an_average_coach_and_drops_thin_seasons():
+    fitted = fitted_with_season_effects({"2022-23": -0.3, "2025-26": 0.3, "2023-24": 0.0},
+                                        {"2022-23": 10000, "2025-26": 10000, "2023-24": 500})
+    seasons = seasons_for_page(habit_seasons(fitted, "timeout"))["Joe Mazzulla"]
+    assert [season["season"] for season in seasons] == ["2022-23", "2025-26"]
+    early, late = seasons
+    assert early["ratio"] == pytest.approx(expit(logit(0.1) - 0.3) / 0.1)
+    assert early["low"] < early["ratio"] < early["high"] < late["low"] < late["ratio"] < late["high"]
+
+
+@needs_node
+def test_timeouts_show_each_season_with_its_value_and_range():
+    # Derek's done line (2026-12-05): pick Mazzulla, see his timeout habit for each season
+    # with ranges, and tell 2022-23 apart from 2025-26 in a few seconds.
+    mazzulla = {**coach("Joe Mazzulla", 0.75, None, team="BOS", seasons="2022-23 to 2025-26", games=250),
+                "timeout_seasons": [{"season": "2022-23", "ratio": 0.55, "low": 0.50, "high": 0.61},
+                                    {"season": "2025-26", "ratio": 0.88, "low": 0.80, "high": 0.97}]}
+    data = {**DATA, "coaches": [mazzulla, coach("Wes Unseld Jr.", 0.71, None)]}
+    timeouts = run_page(render(data), "#Joe%20Mazzulla").split("Timeouts")[-1].split("Substitutions")[0]
+    assert "Season by season" in timeouts
+    assert "2022-23 -45% (-50% to -39%)" in timeouts and "2025-26 -12% (-20% to -3%)" in timeouts
+    assert "don't overlap" in timeouts
+    assert "Season by season" not in run_page(render(data), "#Wes%20Unseld%20Jr.")
+
+
+@needs_node
+def test_substitutions_show_each_season_too():
+    brown = {**coach("Mike Brown", 1.0, None, team="NYK", seasons="2021-22 to 2025-26", games=300),
+             "substitution_seasons": [{"season": "2024-25", "ratio": 1.10, "low": 1.02, "high": 1.19},
+                                      {"season": "2025-26", "ratio": 1.40, "low": 1.30, "high": 1.51}]}
+    page = run_page(render({**DATA, "coaches": [brown, coach("Wes Unseld Jr.", 0.71, None)]}), "#Mike%20Brown")
+    substitutions = page.split("Substitutions")[-1]
+    assert "Season by season" in substitutions
+    assert "2024-25 +10% (+2% to +19%)" in substitutions and "2025-26 +40% (+30% to +51%)" in substitutions
+    assert "Season by season" not in page.split("Substitutions")[-2]  # no timeout seasons given

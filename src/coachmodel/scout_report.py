@@ -28,6 +28,7 @@ from coachmodel.build_db import DATABASE_PATH, REPO_ROOT
 from coachmodel.coach_effects import (
     CHOSEN_TAUS, SEASON_DRIFT_SD, coach_rate_ratios, fit_on_all_games, pooled_log_odds, season_weighted_taus,
 )
+from coachmodel import game_prediction
 from coachmodel.foul_trouble_audit import audit_coaches, league_foul_trouble_shares
 from coachmodel.spread_averaging import averaged_coach_effects
 
@@ -40,6 +41,14 @@ MIN_GAMES = 40  # coaches with fewer regular-season games are left off the page
 # most this many seconds left in the 4th quarter.
 CLOSE_GAME_MAX_MARGIN = 5
 CLOSE_GAME_MAX_SECONDS_LEFT = 360
+# About 15 games: a season with fewer is too unsure to graph. A substitution row is one player
+# on the floor at a stoppage, so the same games give five times the rows.
+MIN_SEASON_ROWS = {"timeout": 2000, "substitution": 10000}
+# How much wider a season's range must be than its likelihood says, measured by fitting two
+# halves of the games (season_check, 2026-12-06): the halves of a coach-season disagreed
+# 1.27 times as much as substitution ranges allowed (the players at one stoppage are not
+# independent), and 0.79 times for timeouts, which are left as they are.
+SEASON_RANGE_WIDENING = {"timeout": 1.0, "substitution": 1.27}
 MIN_PLAYER_STOPPAGES = 30  # a player needs this many close-game stoppages on the floor to be ranked
 TOP_MOVES = 3
 # The moves card's what-if controls: his team's margin and the time left in the 4th.
@@ -123,12 +132,13 @@ def tenths_of_percent(probability) -> np.ndarray:
     return np.round(np.asarray(probability) * 1000).astype(int)
 
 
-def move_probabilities(connection, task_name: str, season_sd: pd.Series) -> pd.DataFrame:
+def move_probabilities(fitted, task_name: str, season_sd: pd.Series) -> pd.DataFrame:
     """Each coach's chance of each move at a close-game stoppage in his latest season,
     averaged over his real stoppages, from the season-weighted fit. Also what an average
     coach would do in the same stoppages (his coach, team, and season effects removed)
-    and a 95% range from shifting those effects by his one-season uncertainty."""
-    model, rows, offset = fit_on_all_games(connection, task_name, season_weighted_taus(task_name))
+    and a 95% range from shifting those effects by his one-season uncertainty. fitted is
+    fit_on_all_games with season_weighted_taus."""
+    model, rows, offset = fitted
     chosen = latest_close_game(rows)
     close_rows = rows[chosen]
     coach_part = model.effects_for(close_rows, ["coach", "stint", "season"])
@@ -156,6 +166,43 @@ def move_probabilities(connection, task_name: str, season_sd: pd.Series) -> pd.D
     if task_name == "substitution":
         summary = summary[summary["stoppages"] >= MIN_PLAYER_STOPPAGES]
     return summary.reset_index()
+
+
+def habit_seasons(fitted, task_name: str) -> pd.DataFrame:
+    """Per coach and season with enough stoppages, his habit that season: his predicted calls
+    (timeouts, or players taken out) divided by what an average coach would make in the same
+    stoppages, from the season-weighted fit (his usual habit plus that season's departure from
+    it). The 95% range is that season's departure's only (from the curvature of its penalized
+    likelihood at the fit, widened by SEASON_RANGE_WIDENING), so ranges compare his seasons with
+    each other: how unsure his usual habit is would move every season together, and the tiles'
+    Usual habit range already shows it. Also z, the departure over its standard error, and the information behind it (for
+    season_check)."""
+    model, rows, offset = fitted
+    total = offset + model.effects_for(rows)
+    average = total - model.effects_for(rows, ["coach", "stint", "season"])
+    probability = expit(total)
+    keys = [rows["coach_name"].to_numpy(), rows["season"].to_numpy()]
+    information = pd.Series(probability * (1 - probability)).groupby(keys).sum()
+    season_variance = 1 / (information + 1 / SEASON_DRIFT_SD[task_name] ** 2)
+    standard_error = SEASON_RANGE_WIDENING[task_name] * np.sqrt(season_variance)
+    spread = 1.96 * standard_error
+    row_spread = spread.reindex(pd.MultiIndex.from_arrays(keys)).to_numpy()
+    average_calls = pd.Series(expit(average)).groupby(keys).sum()
+
+    def ratio(shift):
+        return pd.Series(expit(total + shift)).groupby(keys).sum() / average_calls
+
+    departure = pd.Series(model.effects_for(rows, ["season"])).groupby(keys).first()
+    table = pd.DataFrame({"ratio": ratio(0.0), "low": ratio(-row_spread), "high": ratio(row_spread),
+                          "z": departure / standard_error, "information": information,
+                          "stoppages": pd.Series(probability).groupby(keys).size()})
+    return table[table["stoppages"] >= MIN_SEASON_ROWS[task_name]]
+
+
+def seasons_for_page(table: pd.DataFrame) -> dict[str, list[dict]]:
+    return {coach_name: [{"season": season, "ratio": float(row.ratio), "low": float(row.low), "high": float(row.high)}
+                         for (_, season), row in seasons.iterrows()]
+            for coach_name, seasons in table.groupby(level=0)}
 
 
 def likely_moves(timeout_moves: pd.DataFrame, substitution_moves: pd.DataFrame, player_names: dict,
@@ -192,9 +239,15 @@ def compute(connection: duckdb.DuckDBPyConnection, min_games: int = MIN_GAMES, p
     print("fitting the season-weighted models for the likely-moves card...", flush=True)
     clearly_differs = {kind: (table["tendency_low"] > 1) | (table["tendency_high"] < 1)
                        for kind, table in (("timeout", timeouts), ("substitution", substitutions))}
-    moves = likely_moves(move_probabilities(connection, "timeout", timeout_season_sd),
-                         move_probabilities(connection, "substitution", substitution_season_sd),
+    timeout_fit = fit_on_all_games(connection, "timeout", season_weighted_taus("timeout"))
+    substitution_fit = fit_on_all_games(connection, "substitution", season_weighted_taus("substitution"))
+    moves = likely_moves(move_probabilities(timeout_fit, "timeout", timeout_season_sd),
+                         move_probabilities(substitution_fit, "substitution", substitution_season_sd),
                          dict(connection.execute(PLAYER_NAMES_SQL, [str(players_path)]).fetchall()), clearly_differs)
+    seasons = {task_name: seasons_for_page(habit_seasons(fit, task_name))
+               for task_name, fit in (("timeout", timeout_fit), ("substitution", substitution_fit))}
+    print("rating teams for the who-would-win card...", flush=True)
+    matchup = game_prediction.card_data(connection)
     print("running the foul-trouble audit...", flush=True)
     audit = audit_coaches(connection, rng)
     audit["cost rank"] = audit["cost per starter-game"].rank().astype(int)  # 1 = costs the most
@@ -224,6 +277,8 @@ def compute(connection: duckdb.DuckDBPyConnection, min_games: int = MIN_GAMES, p
             "timeouts": {key: float(value) for key, value in timeouts.loc[coach_name].items()},
             "substitutions": {key: float(value) for key, value in substitutions.loc[coach_name].items()},
             "likely_moves": moves.get(coach_name),
+            "timeout_seasons": seasons["timeout"].get(coach_name, []),
+            "substitution_seasons": seasons["substitution"].get(coach_name, []),
             "foul_trouble": None,
         }
         if coach_name in audit.index:
@@ -246,6 +301,7 @@ def compute(connection: duckdb.DuckDBPyConnection, min_games: int = MIN_GAMES, p
         "audited_coaches": int(len(audit)),
         "close_game": {"max_margin": CLOSE_GAME_MAX_MARGIN, "max_seconds_left": CLOSE_GAME_MAX_SECONDS_LEFT},
         "situations": {"margins": SITUATION_MARGINS, "seconds": SITUATION_SECONDS},
+        "game_prediction": matchup,
         "league_foul_trouble": league_foul_trouble_shares(connection),
         "coaches": coaches,
     }

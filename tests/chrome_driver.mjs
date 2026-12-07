@@ -4,7 +4,8 @@
 //   node tests/chrome_driver.mjs <chrome path> <steps.json>
 //
 // steps.json is a list run in order:
-//   {"open": "file:///…/page.html#Billy%20Donovan", "width": 375, "height": 812, "dark": false}
+//   {"open": "file:///…/page.html#Billy%20Donovan", "width": 375, "height": 812, "dark": false, "motion": false}
+//   (motion: false asks for reduced motion, so the opening and count-ups are skipped)
 //   {"run": "<JavaScript evaluated in the page; it may await; its value is reported>"}
 // Prints a JSON list with the value of every "run" step.
 
@@ -78,7 +79,7 @@ try {
                  {width: step.width, height: step.height, deviceScaleFactor: 2, mobile: step.width < 768});
       await send("Emulation.setEmulatedMedia",
                  {features: [{name: "prefers-color-scheme", value: step.dark ? "dark" : "light"},
-                             {name: "prefers-reduced-motion", value: "reduce"}]});
+                             {name: "prefers-reduced-motion", value: step.motion ? "no-preference" : "reduce"}]});
       // A fresh query string makes every open a full page load, even when only the #link differs.
       const [address, hash = ""] = step.open.split("#");
       const loaded = nextEvent("Page.loadEventFired");

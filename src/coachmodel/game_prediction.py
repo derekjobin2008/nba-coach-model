@@ -9,6 +9,8 @@ seasons before it.
   team ratings        logistic(home edge + slope x rating gap), where a team's rating is its
                       point margin per game so far, blended with last season's
                       (win_probability.team_rating, its blend fit on training margins)
+  ratings + rest      the same, plus whether each team is on the second night of a
+                      back-to-back (played the day before), from the schedule
 Scored by log loss (how good the stated chances are) with a 95% range from resampling
 games, and by accuracy (how often the favorite won). Derek's done line: team ratings beat
 "better record wins" with a range that excludes zero. The page does not change.
@@ -30,10 +32,36 @@ from sklearn.linear_model import LogisticRegression
 from coachmodel.benchmark import RESULTS_PATH, TEST_FROM, commit_id, verdict
 from coachmodel.build_db import DATABASE_PATH, REPO_ROOT
 from coachmodel.coach_effects import bootstrap_improvement, row_log_loss
-from coachmodel.win_probability import fit_rating_weights, rating_gap
+from coachmodel.win_probability import fit_rating_weights, rating_gap, team_rating
 
 FEATURES_SQL = REPO_ROOT / "sql" / "models" / "pregame_features.sql"
-LADDER = ["home team wins", "better record wins", "team ratings"]
+LADDER = ["home team wins", "better record wins", "team ratings", "ratings + rest"]
+# The page's "how often was a call like this right" bands, by the favorite's chance.
+CALIBRATION_EDGES = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.9, 1.0]
+
+SEASON_TOTALS_SQL = """
+    -- Each team's games and total point margin in the latest regular season, and its average
+    -- margin the season before: its rating's inputs going into the next game.
+    WITH team_games AS (
+        SELECT season, home_team AS team, home_points - away_points AS margin
+        FROM games WHERE season_type = 'Regular Season'
+        UNION ALL
+        SELECT season, away_team, away_points - home_points
+        FROM games WHERE season_type = 'Regular Season'
+    ),
+    by_season AS (
+        SELECT team, season, count(*) AS games, sum(margin) AS margin, avg(margin) AS margin_per_game
+        FROM team_games GROUP BY ALL
+    ),
+    latest AS (SELECT max(season) AS season FROM by_season)
+    SELECT now.team, now.season, now.games, now.margin, previous.margin_per_game AS previous_season_margin
+    FROM by_season AS now
+    JOIN latest USING (season)
+    LEFT JOIN by_season AS previous
+      ON previous.team = now.team
+     AND previous.season = (CAST(left(now.season, 4) AS INTEGER) - 1) || '-' || right(left(now.season, 4), 2)
+    ORDER BY now.team
+"""
 
 
 def record_edge(games: pd.DataFrame) -> np.ndarray:
@@ -44,17 +72,25 @@ def record_edge(games: pd.DataFrame) -> np.ndarray:
     return np.sign((home - away).fillna(0.0).to_numpy())
 
 
+def rest_features(games: pd.DataFrame) -> np.ndarray:
+    """One column per team: 1 when it played the day before (a back-to-back), else 0."""
+    return np.column_stack([games[f"{side}_days_rest"].eq(1).fillna(False).to_numpy(dtype=float) for side in ("home", "away")])
+
+
 def predictions(train: pd.DataFrame, test: pd.DataFrame) -> dict[str, np.ndarray]:
     """Each rule's chance that the home team wins every test game, as log-odds."""
     home_rate = train["home_won"].mean()
     edge_train, edge_test = record_edge(train), record_edge(test)
     rate_by_edge = pd.Series(train["home_won"].to_numpy()).groupby(edge_train).mean()
     k_games, prior_weight = fit_rating_weights(train)
-    ratings = LogisticRegression(C=1e6).fit(rating_gap(train, k_games, prior_weight).reshape(-1, 1), train["home_won"])
+    gap_train, gap_test = rating_gap(train, k_games, prior_weight).reshape(-1, 1), rating_gap(test, k_games, prior_weight).reshape(-1, 1)
+    ratings = LogisticRegression(C=1e6).fit(gap_train, train["home_won"])
+    rested = LogisticRegression(C=1e6).fit(np.hstack([gap_train, rest_features(train)]), train["home_won"])
     return {
         "home team wins": np.full(len(test), logit(home_rate)),
         "better record wins": logit(pd.Series(edge_test).map(rate_by_edge).fillna(home_rate).to_numpy()),
-        "team ratings": ratings.decision_function(rating_gap(test, k_games, prior_weight).reshape(-1, 1)),
+        "team ratings": ratings.decision_function(gap_test),
+        "ratings + rest": rested.decision_function(np.hstack([gap_test, rest_features(test)])),
     }
 
 
@@ -72,6 +108,43 @@ def score(test: pd.DataFrame, log_odds: dict[str, np.ndarray], rng) -> pd.DataFr
                        low=low, high=high, verdict=verdict(low, high))
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+def calibration(probability: np.ndarray, home_won: np.ndarray) -> list[dict]:
+    """For each band of the favorite's chance: how many held-out games, and how often the
+    favorite won."""
+    favorite = np.maximum(probability, 1 - probability)
+    favorite_won = np.where(probability >= 0.5, home_won == 1, home_won == 0)
+    bands = []
+    for low, high in zip(CALIBRATION_EDGES[:-1], CALIBRATION_EDGES[1:]):
+        inside = (favorite >= low) & ((favorite < high) | (high == 1.0))
+        if inside.any():
+            bands.append({"low": low, "high": high, "games": int(inside.sum()),
+                          "favorite_won": float(favorite_won[inside].mean())})
+    return bands
+
+
+def card_data(connection: duckdb.DuckDBPyConnection) -> dict:
+    """What the page's "Who would win?" card needs: every team's rating after its latest
+    season, the home edge and slope that turn a rating gap into a chance (fit on every
+    game), and how often calls of each size came true on the held-out season."""
+    games = connection.sql(FEATURES_SQL.read_text()).df()
+    before = pd.to_datetime(games["game_date"]) < pd.Timestamp(TEST_FROM)
+    train, test = games[before].reset_index(drop=True), games[~before].reset_index(drop=True)
+    # With no held-out games (a small test build) there is no track record to show.
+    held_out = 1 / (1 + np.exp(-predictions(train, test)["team ratings"])) if len(test) else np.array([])
+    k_games, prior_weight = fit_rating_weights(games)
+    fit = LogisticRegression(C=1e6).fit(rating_gap(games, k_games, prior_weight).reshape(-1, 1), games["home_won"])
+    totals = connection.sql(SEASON_TOTALS_SQL).df()
+    ratings = team_rating(totals["games"], totals["margin"], totals["previous_season_margin"], k_games, prior_weight)
+    return {
+        "season": str(totals["season"].iloc[0]),
+        "home_edge": float(fit.intercept_[0]), "slope": float(fit.coef_[0, 0]),
+        "ratings": {team: float(rating) for team, rating in zip(totals["team"], ratings)},
+        "test_season_games": len(test),
+        "test_accuracy": float(np.mean((held_out >= 0.5) == (test["home_won"].to_numpy() == 1))) if len(test) else None,
+        "calibration": calibration(held_out, test["home_won"].to_numpy()),
+    }
 
 
 def main() -> None:

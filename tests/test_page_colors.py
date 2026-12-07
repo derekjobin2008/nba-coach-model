@@ -47,6 +47,7 @@ TEXT_PAIRS = [
     ("ink", "bg"), ("ink", "card"), ("ink", "accent-soft"),  # body text, cards, picked box and verdict
     ("muted", "bg"), ("muted", "card"), ("muted", "accent-soft"),  # notes, labels, the picked box's coach line
     ("accent", "bg"), ("accent", "card"), ("accent", "accent-soft"),  # section titles, links, the league tag
+    ("card", "accent"),  # the picked coach's name on the league map
 ]
 
 
@@ -77,3 +78,14 @@ def test_this_coach_bar_shows_on_the_card_in_both_themes():
     assert re.search(r':root\[data-theme="dark"\] \.card \{ --team-bar: var\(--accent\); \}', TEMPLATE)
     assert re.search(r':root:not\(\[data-theme="light"\]\) \.card \{ --team-bar: var\(--accent\); \}', TEMPLATE)
     assert contrast(DARK["accent"], DARK["card"]) >= SHAPE_MINIMUM
+
+
+def test_who_would_win_bar_shows_in_both_themes():
+    # Team colors against the dark card are under 3:1 for several teams (Utah and Washington
+    # about 1), so in dark mode the split bar uses the accent and gray; the numbers say which is which.
+    assert min(contrast(color, LIGHT["card"]) for color in TEAM_COLORS.values()) >= SHAPE_MINIMUM
+    assert contrast(DARK["accent"], DARK["card"]) >= SHAPE_MINIMUM
+    assert contrast(DARK["league"], DARK["card"]) >= SHAPE_MINIMUM
+    for part, color in (("home", "accent"), ("away", "league")):
+        assert re.search(rf':root\[data-theme="dark"\] \.split-bar \.{part}-part \{{ background: var\(--{color}\) !important; \}}', TEMPLATE)
+        assert re.search(rf':root:not\(\[data-theme="light"\]\) \.split-bar \.{part}-part \{{ background: var\(--{color}\) !important; \}}', TEMPLATE)

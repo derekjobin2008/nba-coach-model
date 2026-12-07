@@ -49,12 +49,36 @@
     font: inherit; text-align: left; color: var(--ink); background: var(--card);
     border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
   }
-  .coach-box:hover { border-color: var(--accent); }
+  .coach-box { flex-direction: row; align-items: center; gap: 10px; transition: transform 0.15s ease-out, border-color 0.15s; }
+  .box-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .coach-box .badge { width: 36px; height: 36px; font-size: 0.8rem; }
+  .coach-box:hover { border-color: var(--accent); transform: translateY(-2px); }
   .coach-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .coach-box[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--accent-soft); padding: 9px 11px; }
   .coach-box .team { font-size: 1.1rem; font-weight: 700; line-height: 1.15; letter-spacing: 0.01em; }
   .coach-box .who { color: var(--muted); font-size: 0.88rem; }
   .former .coach-box { min-height: 0; }
+  .standouts { margin: 22px 0 0; }
+  .standouts[hidden] { display: none; }
+  .standouts h2 { margin: 0 0 10px; font-size: 1.35rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; }
+  .standout-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+  .standout {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px 12px; min-width: 0;
+    font: inherit; text-align: left; color: var(--ink); background: var(--card); cursor: pointer;
+    border: 1px solid var(--line); border-top: 4px solid var(--team, var(--accent)); border-radius: 12px;
+    transition: transform 0.15s ease-out, border-color 0.15s;
+  }
+  .standout:hover { border-color: var(--accent); border-top-color: var(--team, var(--accent)); transform: translateY(-2px); }
+  .standout:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .standout .label { font: 700 0.8rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent);
+                     min-height: 2.4em; display: flex; align-items: flex-end; }  /* numbers line up across a row */
+  .standout .value { font: 800 2.1rem/1 var(--display); font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .standout .meaning { font-size: 0.85rem; line-height: 1.3; color: var(--muted); }
+  .standout .who { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 600; font-size: 0.92rem; line-height: 1.2; }
+  .standout .badge { width: 28px; height: 28px; font-size: 0.64rem; }
+  .standout .who-words { display: flex; flex-direction: column; min-width: 0; }
+  .standout .where { font-weight: 400; font-size: 0.8rem; color: var(--muted); }
+  .standouts .note { margin-top: 8px; }
   .show-all { display: none; }
   .picker.compact {
     position: sticky; top: 0; z-index: 5; margin: 0 -16px 12px; padding: 8px 16px;
@@ -71,24 +95,37 @@
     grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content;
     overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin;
   }
-  .picker.compact .coach-box { min-height: 0; padding: 6px 10px; }
-  .picker.compact .coach-box[aria-pressed="true"] { padding: 5px 9px; }
+  .picker.compact .coach-box { min-height: 0; padding: 6px 10px 6px 6px; gap: 8px; }
+  .picker.compact .coach-box[aria-pressed="true"] { padding: 5px 9px 5px 5px; }
+  .picker.compact .coach-box .badge { width: 26px; height: 26px; font-size: 0.62rem; }
   .picker.compact #current-coaches .coach-box .who { display: none; }
   .picker.compact .show-all {
     order: 2; align-self: flex-start; display: inline-block; margin-top: 6px; padding: 4px 0; font: inherit; font-size: 0.9rem; font-weight: 600;
     color: var(--accent); background: none; border: none; cursor: pointer;
   }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; overflow: hidden; }
-  .card, .card section { scroll-margin-top: 76px; }  /* clear the sticky team strip */
+  .card, .card section { scroll-margin-top: calc(var(--strip, 76px) + 8px); }  /* clear the sticky team strip (measured when it pins) */
   /* The coach's bar uses his team color; in dark mode the accent, since dark team colors turn gray when lightened. */
   .card { --team-bar: var(--team, var(--accent)); }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) .card { --team-bar: var(--accent); }
   }
   :root[data-theme="dark"] .card { --team-bar: var(--accent); }
-  .card.entering { animation: rise 0.35s ease-out; }
-  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  .coach-head { margin: -20px -20px 0; padding: 22px 20px 18px; background: var(--team, var(--accent)); color: #fff; }
+  .card.entering { animation: slide-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @keyframes slide-in { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+  .coach-head { position: relative; overflow: hidden; margin: -20px -20px 0; padding: 22px 20px 18px;
+                background: var(--team, var(--accent)); color: #fff; }
+  .coach-head > :not(.head-ball) { position: relative; }
+  /* A ball's seams as a watermark in the team-color band, rolling in with the card. */
+  .head-ball { position: absolute; right: 10px; top: 50%; width: 96px; height: 96px; margin-top: -48px; opacity: 0.18; }
+  .card.entering .head-ball { animation: roll-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @keyframes roll-in { from { transform: rotate(-200deg) scale(0.5); opacity: 0; } to { transform: none; } }
+  /* A light sweep across the band as the card lands, like arena lights. */
+  .coach-head::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.22) 50%, transparent 65%);
+    transform: translateX(-100%); }
+  .card.entering .coach-head::after { animation: sweep 0.9s 0.15s ease-out; }
+  @keyframes sweep { to { transform: translateX(100%); } }
   .coach-head h2 { margin: 0; font-size: 2.3rem; font-weight: 800; line-height: 1.05; text-transform: uppercase; letter-spacing: 0.01em; }
   .teams-line { margin: 4px 0 0; opacity: 0.88; }
   .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
@@ -109,6 +146,7 @@
   .headline { font-size: 1.2rem; font-weight: 600; margin: 4px 0; }
   .detail { color: var(--muted); margin: 4px 0 0; font-size: 0.95rem; }
   .ranges { margin: 14px 0 4px; display: grid; gap: 10px; }
+  .seasons { margin-top: 18px; }
   .range-head { display: flex; justify-content: space-between; font-size: 0.9rem; }
   .range-head span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
   .track { position: relative; height: 14px; margin-top: 4px; border-radius: 7px; background: var(--line); }
@@ -141,6 +179,125 @@
   .back-to-real { font: inherit; color: var(--accent); background: none; border: none; padding: 6px 0;
     text-decoration: underline; cursor: pointer; min-height: 40px; }
   .back-to-real[hidden] { display: none; }
+  .matchup { margin-top: 16px; }
+  .matchup[hidden] { display: none; }
+  .matchup h2 { margin: 0 0 6px; }
+  .matchup-result { margin-top: 14px; }
+  .slots { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 12px; }
+  .slot { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 68px; padding: 12px; font: inherit; text-align: left;
+          color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 14px; cursor: pointer;
+          transition: border-color 0.15s, transform 0.15s; }
+  .slot:hover { border-color: var(--accent); }
+  .slot[aria-expanded="true"] { border: 2px solid var(--accent); padding: 11px; background: var(--accent-soft); }
+  .slot-words { display: flex; flex-direction: column; min-width: 0; }
+  .slot .side { font: 700 0.72rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+  .slot-team { font: 800 1.3rem/1.1 var(--display); text-transform: uppercase; letter-spacing: 0.02em; overflow-wrap: anywhere; }
+  .slot-team.empty { color: var(--muted); font-size: 1.05rem; }
+  .badge { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: #fff;
+           font: 800 0.92rem/1 var(--display); letter-spacing: 0.03em; }
+  .badge.open { background: var(--line); color: var(--muted); }
+  .vs { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 48px; height: 48px;
+        border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer;
+        font: 800 1rem/1 var(--display); letter-spacing: 0.04em; transition: transform 0.25s, border-color 0.15s; }
+  .vs:hover { border-color: var(--accent); transform: rotate(180deg); }
+  .vs:hover .vs-caption, .vs:hover { color: var(--accent); }
+  .vs-caption { font: 600 0.6rem/1 Inter, sans-serif; letter-spacing: 0.04em; color: var(--muted); text-transform: uppercase; margin-top: 2px; }
+  .team-chooser { margin-top: 12px; padding: 12px; border-radius: 14px; background: var(--bg); }
+  .team-chooser[hidden] { display: none; }
+  .grid-prompt { margin: 0 0 10px; font: 700 0.85rem/1 var(--display); text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+  .team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+  .team-choice { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 76px; padding: 8px 2px;
+                 font: 600 0.78rem/1.15 Inter, sans-serif; color: var(--ink); background: var(--card);
+                 border: 1px solid var(--line); border-radius: 10px; cursor: pointer; transition: transform 0.12s, border-color 0.12s; }
+  .team-choice .badge { width: 34px; height: 34px; font-size: 0.78rem; }
+  .team-choice:hover:not([disabled]) { border-color: var(--accent); transform: translateY(-2px); }
+  .team-choice[aria-pressed="true"] { border: 2px solid var(--accent); padding: 7px 1px; }
+  .team-choice[disabled] { opacity: 0.35; cursor: not-allowed; }
+  .slot:focus-visible, .vs:focus-visible, .team-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .split-labels { display: flex; justify-content: space-between; gap: 12px; }
+  .split-team { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .split-team:last-child { flex-direction: row-reverse; text-align: right; }
+  .split-words { display: flex; flex-direction: column; min-width: 0; }
+  .split-team .chance { font: 800 2.4rem/1 var(--display); font-variant-numeric: tabular-nums; }
+  .split-name { font-size: 0.85rem; color: var(--muted); }
+  .split-bar { display: flex; gap: 3px; height: 14px; margin-top: 10px; border-radius: 7px; overflow: hidden; }
+  .split-bar span { flex-grow: 0; flex-shrink: 1; transition: flex-basis 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .favored { margin: 10px 0 2px; font-weight: 700; }
+  .league-map { margin-top: 16px; }
+  .league-map[hidden] { display: none; }
+  .league-map h2 { margin: 0 0 6px; }
+  .map-finding { margin: 10px 0 0; font-weight: 600; }
+  .map-frame { position: relative; aspect-ratio: 1 / 0.9; margin-top: 10px; border-radius: 10px; background: var(--bg);
+               border: 1px solid var(--line); overflow: hidden; }
+  .map-line { position: absolute; background: var(--ink); opacity: 0.35; }
+  .map-line.across { left: 0; right: 0; height: 2px; margin-top: -1px; }
+  .map-line.down { top: 0; bottom: 0; width: 2px; margin-left: -1px; }
+  .map-corner { position: absolute; max-width: 44%; font: 700 0.72rem/1.15 var(--display); text-transform: uppercase;
+                letter-spacing: 0.05em; color: var(--muted); }
+  .map-corner.top { top: 8px; } .map-corner.bottom { bottom: 8px; }
+  .map-corner.left { left: 10px; } .map-corner.right { right: 10px; text-align: right; }
+  .map-dot { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; cursor: pointer;
+             background: var(--team, var(--league)); border: 1.5px solid var(--card); transition: transform 0.15s; }
+  .map-dot::before { content: ""; position: absolute; inset: -7px; border-radius: 50%; }  /* a finger-sized target */
+  .map-dot.former { background: var(--card); border: 1.5px solid var(--league); width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; }
+  .map-dot:hover { transform: scale(1.4); }
+  .map-dot.picked { z-index: 2; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 3px solid var(--card);
+                    box-shadow: 0 0 0 2.5px var(--accent); }
+  .map-name { position: absolute; z-index: 3; margin-top: -0.7em; padding: 1px 6px; border-radius: 6px; white-space: nowrap;
+              background: var(--accent); color: var(--card); font: 700 0.8rem/1.3 var(--display); text-transform: uppercase;
+              letter-spacing: 0.03em; pointer-events: none; }
+  .tape { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .tape h3 { margin: 0 0 8px; font-size: 1.05rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
+  .tape-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px;
+              padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .tape-row > :first-child { text-align: right; justify-content: flex-end; }
+  .tape-label { font: 700 0.8rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+                text-align: center; min-width: 7.5em; }
+  .tape-names .tape-label { min-width: 0; }
+  .tape-side { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .tape-side:last-child { flex-direction: row-reverse; text-align: right; }
+  .tape-side .badge { width: 30px; height: 30px; font-size: 0.68rem; }
+  .tape-coach { font: 700 1rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.02em; color: var(--accent);
+                background: none; border: none; padding: 4px 0; cursor: pointer; text-align: inherit; min-width: 0; }
+  .tape-coach:hover { text-decoration: underline; }
+  .tape-coach:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tape-coach.none { color: var(--muted); cursor: default; }
+  .tape-value { font: 600 1.25rem/1 var(--display); font-variant-numeric: tabular-nums; color: var(--muted); }
+  .tape-value.clear { font-weight: 800; color: var(--ink); }
+  .tape .note { margin-top: 8px; }
+  .matchup .how { margin-top: 14px; padding: 8px 12px; background: var(--bg); }
+  .matchup .how summary { font-size: 0.95rem; }
+  .matchup .how p { margin: 6px 0 2px; font-size: 0.9rem; }
+  /* Team colors are too dark on the dark card (several under 3:1): the accent and gray, as the coach bar does; the numbers above say which is which. */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .split-bar .home-part { background: var(--accent) !important; }
+    :root:not([data-theme="light"]) .split-bar .away-part { background: var(--league) !important; }
+  }
+  :root[data-theme="dark"] .split-bar .home-part { background: var(--accent) !important; }
+  :root[data-theme="dark"] .split-bar .away-part { background: var(--league) !important; }
+  @media (max-width: 480px) {
+    .slots { gap: 6px; }
+    .slot { flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; }
+    .slot[aria-expanded="true"] { padding: 9px; }
+    .vs { width: 40px; height: 40px; }
+    .split-team { flex-direction: column; align-items: flex-start; gap: 6px; }
+    .split-team:last-child { flex-direction: column; align-items: flex-end; }
+    .split-team .chance { font-size: 2rem; }
+    .coach-box { gap: 8px; padding: 10px 8px; }
+    .coach-box[aria-pressed="true"] { padding: 9px 7px; }
+    .coach-box .badge { width: 28px; height: 28px; font-size: 0.64rem; }
+    .coach-box .who { font-size: 0.8rem; }
+    .team-chooser { padding: 8px; }
+    .team-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+    .team-choice { min-height: 62px; padding: 6px 1px; font-size: 0.68rem; }
+    .team-choice[aria-pressed="true"] { padding: 5px 0; }
+    .team-choice .badge { width: 30px; height: 30px; font-size: 0.7rem; }
+    .standout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .standout { padding: 9px 10px 10px; }
+    .standout .value { font-size: 1.8rem; }
+    .standout .meaning { font-size: 0.8rem; }
+    .standout .who { font-size: 0.85rem; gap: 6px; }
+  }
   .move { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline;
           padding: 12px 14px; border-radius: 10px; background: var(--bg); }
   .move .rank { font-weight: 800; color: var(--accent); font-size: 1.5rem; line-height: 1; }
@@ -155,6 +312,7 @@
   .flag { display: inline-block; padding: 1px 8px; border-radius: 999px;
           background: var(--accent-soft); color: var(--accent); font-size: 0.78rem; font-weight: 600; }
   .note { margin: 2px 0 0; color: var(--muted); font-size: 0.85rem; }
+  .tiles-note { margin-top: 8px; }
   .bars { display: grid; gap: 12px; margin-top: 12px; }
   .bar-label { font-size: 0.95rem; margin-bottom: 4px; }
   .bar-row { display: grid; grid-template-columns: 64px 1fr 44px; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
@@ -178,19 +336,92 @@
     .tile .meaning, .tile .chip { grid-column: 2; margin: 0; }
     .compare-bar { grid-template-columns: 76px minmax(0, 1fr); }
   }
+  /* Team boxes come out one after another, like starting lineups, once the court is ready. */
+  .dealing .coach-box, .dealing .standout { animation: tip-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+                        animation-delay: calc(var(--order, 0) * 22ms); }
+  .held .coach-box, .held .standout { animation-play-state: paused; }
+  @keyframes tip-in { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+  /* Sections below the fold slide up as they scroll into view. */
+  .card section.waiting { opacity: 0; transform: translateY(18px); }
+  .card section.arrived { transition: opacity 0.5s ease-out, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  /* Faint half-court lines behind the title, like the floor under the scorer's table. */
+  header { position: relative; isolation: isolate; overflow: hidden; margin: -28px -16px 0; padding: 28px 16px 8px; }
+  .header-court { position: absolute; z-index: -1; top: -30px; right: -10px; width: 260px; height: 200px;
+                  fill: none; stroke: var(--line); stroke-width: 3; }
+  header h1 { display: flex; align-items: center; gap: 10px; }
+  .title-ball { width: 0.85em; height: 0.85em; flex: none; }
+  .dealing:not(.held) .title-ball { animation: spin-once 1s 0.15s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  @keyframes spin-once { from { transform: rotate(-270deg) scale(0.4); } to { transform: none; } }
+  /* The what-if situation echoed as an arena scoreboard. */
+  .scoreboard { display: inline-flex; align-items: stretch; gap: 1px; margin: 10px 0 0; border-radius: 8px; overflow: hidden;
+                background: #1e293b; font-family: var(--display); text-transform: uppercase; letter-spacing: 0.06em; }
+  .scoreboard span { display: flex; flex-direction: column; justify-content: center; padding: 4px 12px; background: #0b1220; color: #cbd5e1; font-size: 0.72rem; }
+  .scoreboard b { color: #fbbf24; font-size: 1.35rem; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+  .scoreboard.flip b { animation: flip 0.35s ease-out; }
+  @keyframes flip { from { transform: rotateX(90deg); opacity: 0.2; } to { transform: none; } }
+
+  /* Opening: the half court draws itself, a ball arcs into the hoop, then the court lifts away.
+     It never catches clicks, and any click, tap or key ends it at once. */
+  .intro { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; pointer-events: none;
+           background: radial-gradient(ellipse at 50% 35%, #16233d 0%, #0b1220 70%); }
+  .intro svg { width: min(88vw, 460px); height: auto; overflow: visible; }
+  .intro .court line, .intro .court path, .intro .court rect, .intro .court circle {
+    fill: none; stroke: #60a5fa; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1;
+    animation: draw 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+  .intro .court .later { animation-delay: 0.15s; }
+  .intro .court .latest { animation-delay: 0.3s; }
+  .intro .board { stroke: #e2e8f0; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .intro .rim { fill: none; stroke: #f97316; stroke-width: 4; }
+  .intro .net { fill: none; stroke: #e2e8f0; stroke-width: 1.5; opacity: 0.85; transform-box: fill-box; transform-origin: 50% 0;
+                animation: swish 0.35s 1.12s ease-out; }
+  @keyframes swish { 40% { transform: scaleY(1.25) scaleX(0.85); } to { transform: none; } }
+  /* The arc: across at a steady speed, up fast and down slower, like a real shot. */
+  .intro .ball-across { animation: across 0.95s 0.3s linear both; }
+  .intro .ball-up { animation: up-down 0.95s 0.3s both; }
+  .intro .ball-spin { transform-box: fill-box; transform-origin: center; animation: spin 0.95s 0.3s linear both; }
+  @keyframes across { 0% { transform: translateX(0); } 82%, 100% { transform: translateX(160px); } }
+  @keyframes up-down {
+    0% { transform: translateY(0); animation-timing-function: cubic-bezier(0.33, 0.66, 0.66, 1); }
+    50% { transform: translateY(-232px); animation-timing-function: cubic-bezier(0.33, 0, 0.66, 0.33); }
+    82% { transform: translateY(-182px); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+    100% { transform: translateY(-128px); } }
+  @keyframes spin { to { transform: rotate(-400deg); } }
+  .intro .ball { fill: #f97316; stroke: #7c2d12; stroke-width: 1.5; }
+  .intro .seam { fill: none; stroke: #7c2d12; stroke-width: 1.5; }
+  .intro-title { position: absolute; bottom: 14%; left: 0; right: 0; text-align: center; color: #fff;
+                 font: 800 clamp(2.4rem, 9vw, 3.6rem)/1 var(--display); text-transform: uppercase; letter-spacing: 0.04em;
+                 opacity: 0; animation: title-in 0.4s 1.05s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+  @keyframes title-in { from { opacity: 0; transform: translateY(12px) scale(0.94); } to { opacity: 1; transform: none; } }
+  .intro.leaving { transition: transform 0.4s cubic-bezier(0.6, 0, 0.8, 0.4); transform: translateY(-100%); }
+  .intro.leaving.fast { transition-duration: 0.2s; }
+
   @media (prefers-reduced-motion: reduce) {
-    .card.entering { animation: none; }
-    .compare-bar .bar span { transition: none; }
+    .card.entering, .card.entering .head-ball, .card.entering .coach-head::after, .dealing .coach-box, .dealing .standout,
+    .dealing:not(.held) .title-ball, .scoreboard.flip b { animation: none; }
+    .compare-bar .bar span, .split-bar span, .slot, .vs, .team-choice, .card section.arrived, .coach-box, .standout { transition: none; }
+    .card section.waiting { opacity: 1; transform: none; }
+    .coach-box:hover, .standout:hover, .vs:hover, .team-choice:hover:not([disabled]) { transform: none; }
   }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Bench Brain</h1>
+    <h1><svg class="title-ball" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#f97316" stroke="#7c2d12" stroke-width="2"/><path d="M2 20h36M20 2v36M7 7c7 6 7 20 0 26M33 7c-7 6-7 20 0 26" fill="none" stroke="#7c2d12" stroke-width="2"/></svg>Bench Brain</h1>
     <p>How NBA head coaches manage timeouts, substitutions, and foul trouble, compared with an average coach in the same game situations.</p>
     <p id="data-line"></p>
+    <svg class="header-court" viewBox="0 0 260 200" aria-hidden="true">
+      <path d="M40 0V60A100 100 0 0 0 240 60V0"/><rect x="95" y="0" width="90" height="120"/>
+      <path d="M95 120A45 45 0 0 0 185 120"/><path d="M118 40A22 22 0 0 0 162 40"/>
+    </svg>
   </header>
+
+  <section class="standouts" id="standouts" aria-labelledby="standouts-title" hidden>
+    <h2 id="standouts-title">Today's standouts</h2>
+    <div class="standout-grid" id="standout-grid"></div>
+    <p class="note">Only habits the data clearly separates from an average coach. Tap one to see his card.</p>
+  </section>
 
   <div class="picker" id="picker">
     <h2>Pick a team to see its head coach</h2>
@@ -204,12 +435,23 @@
 
   <article class="card" id="card" aria-live="polite"></article>
 
+  <section class="card league-map" id="league-map" hidden>
+    <h2>The league at a glance</h2>
+    <p class="detail">Each dot is a coach, compared with an average coach (where the lines cross): farther right, more timeouts; higher up, more substitutions. Tap a dot for his card.</p>
+    <div class="map-frame" id="map-frame"></div>
+    <p class="map-finding">Coaches who call more timeouts tend to substitute more too: most dots run from bottom left to top right. The link held when each habit was measured on different games.</p>
+    <p class="note">Colored dots are today's head coaches; hollow ones coached earlier.</p>
+  </section>
+
+  <section class="card matchup" id="matchup" aria-live="polite" hidden></section>
+
   <details>
     <summary>How to read this</summary>
     <ul>
-      <li><strong>"In the same situations."</strong> Every comparison is against what an average NBA coach would have done in this coach's exact game situations: same score, clock, fouls, timeouts left, what just happened, and (for substitutions) the same players' minutes and fouls. A coach who trails a lot is not counted as "timeout-happy" just for trailing.</li>
+      <li><strong>"In the same situations."</strong> Every comparison is against what an average NBA coach would have done in this coach's exact game situations: same score, clock, fouls, timeouts left, what just happened, and (for substitutions) the same players' minutes and fouls, in the same season. A coach who trails a lot is not counted as "timeout-happy" just for trailing, and a coach hired in a season when the whole league substituted more is not counted as substitution-happy for it (coaches made 14% more substitutions in 2025-26 than in the same situations over all five seasons).</li>
       <li><strong>Substitutions account for the roster.</strong> Stars rarely come out of games under any coach, so who a coach has is separated from how he uses them.</li>
       <li><strong>Usual habit and One season</strong> are 95% ranges. "Usual habit" is how precisely the data pins down his normal tendency, including how hard it is to separate him from his team and players; if it does not cross the average line, he is clearly different from an average coach. "One season" is where a single season of his should land, which is wider because coaches really do change from year to year (about 9% for timeouts, 11% for substitutions). Tested on four past seasons, about 95% of coaches' seasons landed inside it.</li>
+      <li><strong>Season by season</strong> shows each of his seasons with 15 or more games, from a model that lets a coach's habit move from year to year. Each year's range is only that year's uncertainty, so two years whose ranges don't overlap really differ. Checked before graphing: far more coach-seasons stand clearly apart from the coach's usual habit than chance would give.</li>
       <li><strong>Foul trouble</strong> compares the coach's real habits with the same rotation if he ignored fouls, in a model of the game that measures each choice in win probability. It only counts how he handles foul trouble, not how many minutes he gives starters in general.</li>
     </ul>
   </details>
@@ -217,6 +459,7 @@
   <details>
     <summary>Method</summary>
     <p>Data: every regular-season play-by-play from the NBA's public stats site, turned into decision events and game states in SQL (DuckDB). Timeouts and substitutions: a league-wide logistic regression for each decision, plus partially pooled coach, coach-team, and (for substitutions) player effects, fit by penalized maximum likelihood, with the coach and coach-team spreads chosen by their marginal likelihood (cross-validated spreads predicted just as well but were too sure how much of a habit belongs to the coach rather than his team; a full Bayesian fit found those ranges about 30% too narrow). Usual habit ranges also average over how unsure those spreads are (fits on a grid of spreads, weighted by their marginal likelihood), which matches the full Bayesian fit within about 5%. The models beat the league-average model on a fully held-out season (2025-26). Ranges combine a joint Laplace approximation over all coach, team, and player effects, a game-clustered correction for decisions within a game moving together, and an estimate of real season-to-season change in each coach. A rolling-origin check (fit on earlier seasons, predict each of 2022-23 to 2025-26) confirmed the ranges contain about 95% of coaches' next-season behavior; the simpler range used before contained only 67%.</p>
+    <p>League map: each habit was also fit on a different half of the games (split by game), which kept the link between timeouts and substitutions (correlation 0.42 over 46 coaches, permutation p = 0.001). Both halves share each coach's rosters, so a team that needs more managing could still raise both.</p>
     <p>Foul trouble: a Markov decision process for one starter (minutes left, fouls, minutes played, score margin), solved by backward induction against a win-probability model calibrated to the data. Each coach's on-court shares by quarter and foul count are run through it for a starter worth what his starters are worth over his bench (regularized adjusted plus-minus). Ranges come from resampling his games. Coaches with fewer than 100 close games are not audited.</p>
   </details>
 
@@ -249,6 +492,102 @@ const TEAM_COLORS = {
 // Runs a style change on the next frame so CSS transitions animate it; immediately where frames do not exist.
 const nextFrame = globalThis.requestAnimationFrame || (callback => callback());
 
+// Motion only where the browser can animate and the visitor has not asked for less of it.
+function motionAllowed() {
+  return Boolean(globalThis.requestAnimationFrame && globalThis.performance) &&
+    !(globalThis.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+// A number in a node's text counts up from 0 to its value, like a scoreboard; the text ends exactly as it began.
+function countUp(node, duration = 700) {
+  const text = node.textContent, match = text.match(/\d+(\.\d+)?/);
+  if (!match || !motionAllowed()) return;
+  const target = Number(match[0]), decimals = match[1] ? match[1].length - 1 : 0, begin = performance.now();
+  const step = now => {
+    const progress = Math.min((now - begin) / duration, 1), eased = 1 - (1 - progress) ** 3;
+    node.textContent = progress < 1
+      ? text.slice(0, match.index) + (target * eased).toFixed(decimals) + text.slice(match.index + match[0].length)
+      : text;
+    if (progress < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// Sections of the card below the screen wait out of sight and slide up as they scroll into view.
+function slideUpOnScroll(card) {
+  if (!globalThis.IntersectionObserver || !motionAllowed()) return;
+  const watcher = new IntersectionObserver(entries => entries.forEach(entry => {
+    if (!entry.isIntersecting) return;
+    entry.target.classList.replace("waiting", "arrived");
+    watcher.unobserve(entry.target);
+  }), {rootMargin: "0px 0px -8% 0px"});
+  card.querySelectorAll("section").forEach(section => {
+    if (section.getBoundingClientRect().top < innerHeight) return;
+    section.classList.add("waiting");
+    watcher.observe(section);
+  });
+}
+
+const BALL_SEAMS = '<path d="M2 20h36M20 2v36M7 7c7 6 7 20 0 26M33 7c-7 6-7 20 0 26"/>';
+
+// Things waiting for the opening's court to lift away (numbers that should count up where they can be seen).
+const afterOpening = [];
+function onceOpeningEnds(run) {
+  if (globalThis.document && document.body && document.body.classList.contains("held")) afterOpening.push(run);
+  else run();
+}
+
+// The opening: a half court draws itself, a ball arcs into the hoop, the name lands, and the
+// court lifts away (about 1.8 seconds). Then the team boxes come out. Clicks pass through it,
+// and any click, tap, scroll or key ends it at once.
+function openingTipOff() {
+  const body = document.body;
+  if (!body || !motionAllowed()) {
+    if (body) body.classList.add("dealing");
+    return;
+  }
+  body.classList.add("dealing", "held");
+  const intro = document.createElement("div");
+  intro.className = "intro";
+  intro.setAttribute("aria-hidden", "true");
+  intro.innerHTML = `
+    <svg viewBox="0 0 400 300">
+      <g class="court">
+        <line x1="20" y1="30" x2="380" y2="30" pathLength="1"/>
+        <line x1="20" y1="30" x2="20" y2="290" pathLength="1"/>
+        <line x1="380" y1="30" x2="380" y2="290" pathLength="1"/>
+        <line x1="20" y1="290" x2="380" y2="290" pathLength="1" class="later"/>
+        <rect x="150" y="30" width="100" height="150" pathLength="1" class="later"/>
+        <circle cx="200" cy="180" r="50" pathLength="1" class="latest"/>
+        <path d="M60 30V90A155 155 0 0 0 340 90V30" pathLength="1" class="later"/>
+        <path d="M150 290A50 50 0 0 1 250 290" pathLength="1" class="latest"/>
+        <line x1="172" y1="52" x2="228" y2="52" pathLength="1" class="board"/>
+      </g>
+      <g class="ball-across"><g class="ball-up"><g class="ball-spin">
+        <circle cx="40" cy="262" r="11" class="ball"/>
+        <path d="M29 262h22M40 251v22M33 255c4 4 4 10 0 14M47 255c-4 4-4 10 0 14" class="seam"/>
+      </g></g></g>
+      <ellipse cx="200" cy="78" rx="16" ry="4" class="rim"/>
+      <path d="M184 78l5 22h22l5-22M192 78l3 22M200 78v22M208 78l-3 22M187 89h26" class="net"/>
+    </svg>
+    <div class="intro-title">Bench Brain</div>`;
+  body.append(intro);
+  let finished = false;
+  const finish = fast => {
+    if (finished) return;
+    finished = true;
+    ["pointerdown", "keydown", "wheel", "touchstart"].forEach(kind => removeEventListener(kind, skip));
+    body.classList.remove("held");
+    afterOpening.splice(0).forEach(run => run());
+    intro.classList.add("leaving");
+    if (fast) intro.classList.add("fast");
+    setTimeout(() => intro.remove(), fast ? 250 : 450);
+  };
+  const skip = () => finish(true);
+  ["pointerdown", "keydown", "wheel", "touchstart"].forEach(kind => addEventListener(kind, skip, {passive: true}));
+  setTimeout(() => finish(false), 1400);
+}
+
 const AXIS_MIN = 0.5, AXIS_MAX = 2.0;  // ratio axis, log scale: half as often to twice as often
 
 function axisPosition(ratio) {
@@ -279,10 +618,11 @@ function element(tag, attributes = {}, text = "") {
   return node;
 }
 
-function rangeRow(label, low, high, ratio) {
+function rangeRow(label, low, high, ratio, showValue = false) {
   const row = element("div");
   const head = element("div", {class: "range-head"});
-  head.append(element("span", {}, label), element("span", {}, `${signedPercent(low)} to ${signedPercent(high)}`));
+  const range = `${signedPercent(low)} to ${signedPercent(high)}`;
+  head.append(element("span", {}, label), element("span", {}, showValue ? `${signedPercent(ratio)} (${range})` : range));
   const track = element("div", {class: "track", role: "img",
     "aria-label": `${label}: ${signedPercent(low)} to ${signedPercent(high)} versus average`});
   track.append(element("div", {class: `span ${ratio == null ? "season" : "habit"}`,
@@ -327,13 +667,23 @@ function fieldChart(name, ratio, everyone, noun, rank) {
   return wrapper;
 }
 
+// Season by season: his habit each year on the same scale, so a year that differs stands out.
+function seasonsChart(seasons) {
+  const wrapper = element("div", {class: "ranges seasons"});
+  wrapper.append(element("div", {class: "field-title"}, "Season by season: each year compared with an average coach"));
+  seasons.forEach(season => wrapper.append(rangeRow(season.season, season.low, season.high, season.ratio, true)));
+  wrapper.append(scale(), element("p", {class: "note"},
+    "Each range shows how sure the model is of that year next to his other years. When two years' ranges don't overlap, his habit really changed between them."));
+  return wrapper;
+}
+
 function rankPhrase(rank, total) {
   if (rank === 1) return `the most of ${total} coaches`;
   if (rank === total) return `the fewest of ${total} coaches`;
   return rank <= total / 2 ? `${ordinal(rank)} most of ${total} coaches` : `${ordinal(total - rank + 1)} fewest of ${total} coaches`;
 }
 
-function decisionSection(name, title, noun, stats, everyone, note, id) {
+function decisionSection(name, title, noun, stats, everyone, note, id, seasons = []) {
   const section = element("section", {id});
   section.append(element("h3", {}, title));
   section.append(element("p", {class: "headline"},
@@ -348,6 +698,7 @@ function decisionSection(name, title, noun, stats, everyone, note, id) {
   section.append(element("p", {class: "verdict-line"},
     `${clearlyMore ? "Clearly more than average" : clearlyFewer ? "Clearly fewer than average" : "Not clearly different from average"}` +
     ` · ${rankPhrase(rank, everyone.length)}`));
+  if (seasons.length >= 2) section.append(seasonsChart(seasons));
   section.append(element("p", {class: "note"}, note));
   return section;
 }
@@ -388,15 +739,31 @@ function situationControls(onChange) {
   clock.value = String(seconds.indexOf(120));
   const back = element("button", {type: "button", class: "back-to-real"}, "Back to his real games");
   back.hidden = true;
+  // The situation the list shows, echoed as an arena scoreboard (the sentence above says it in words).
+  const board = element("div", {class: "scoreboard", "aria-hidden": "true"});
+  const showBoard = choice => {
+    const cells = choice === null ? [["Showing", "Real games"]]
+      : [["His team", scoreText(margins[choice.margin])], ["4th qtr", clockText(seconds[choice.seconds])]];
+    board.replaceChildren(...cells.map(([label, value]) => {
+      const cell = element("span", {}, label);
+      cell.append(element("b", {}, value));
+      return cell;
+    }));
+    board.setAttribute("class", "scoreboard");
+    nextFrame(() => board.setAttribute("class", "scoreboard flip"));
+  };
   const changed = () => {
     back.hidden = false;
-    onChange({margin: Number(score.value), seconds: Number(clock.value)});
+    const choice = {margin: Number(score.value), seconds: Number(clock.value)};
+    showBoard(choice);
+    onChange(choice);
   };
   score.addEventListener("change", changed);
   clock.addEventListener("change", changed);
-  back.addEventListener("click", () => { back.hidden = true; onChange(null); });
+  back.addEventListener("click", () => { back.hidden = true; showBoard(null); onChange(null); });
   row.append(element("span", {}, "What if his team is"), score, element("span", {}, "with"), clock,
-             element("span", {}, "left?"), back);
+             element("span", {}, "left?"), back, board);
+  showBoard(null);
   return row;
 }
 
@@ -410,7 +777,9 @@ function inSituation(move, choice) {
 function moveItem(move, index, scaleMax) {
   const item = element("li", {class: "move"});
   item.append(element("span", {class: "rank"}, String(index + 1)));
-  item.append(element("span", {class: "name"}, move.label), element("span", {class: "chance"}, percent(move.probability)));
+  const chance = element("span", {class: "chance"}, percent(move.probability));
+  item.append(element("span", {class: "name"}, move.label), chance);
+  countUp(chance, 500);
   if (move.differs) item.append(element("span", {class: "flag"}, leagueTag(move)));
   const bars = element("div", {class: "compare-bars", role: "img",
     "aria-label": `${percent(move.probability)} for him, ${percent(move.league)} for an average coach`});
@@ -538,8 +907,10 @@ function teamsSection(coach) {
 
 function tile(label, value, meaning, chip, isClear, target) {
   const box = element("button", {type: "button", class: isClear ? "tile clear" : "tile"});
-  box.append(element("span", {class: "label"}, label), element("span", {class: "value"}, value),
+  const number = element("span", {class: "value"}, value);
+  box.append(element("span", {class: "label"}, label), number,
              element("span", {class: "meaning"}, meaning), element("span", {class: "chip"}, chip));
+  countUp(number);
   box.addEventListener("click", () => {
     const section = document.getElementById(target);
     if (section && section.scrollIntoView) section.scrollIntoView({behavior: "smooth", block: "start"});
@@ -555,6 +926,10 @@ function decisionTile(label, noun, stats) {
           clearlyMore || clearlyFewer ? "A real habit" : "Could be chance", clearlyMore || clearlyFewer];
 }
 
+function winsText(wins) {
+  return `${wins >= 0 ? "+" : "−"}${Math.abs(wins).toFixed(2)}`;
+}
+
 function statTiles(coach) {
   const tiles = element("div", {class: "tiles"});
   const foul = coach.foul_trouble;
@@ -562,7 +937,7 @@ function statTiles(coach) {
   tiles.append(
     tile(...decisionTile("Timeouts", "timeouts", coach.timeouts), "timeouts-detail"),
     tile(...decisionTile("Substitutions", "player swaps", coach.substitutions), "substitutions-detail"),
-    foul ? tile("Foul trouble", `${foul.season_wins >= 0 ? "+" : "−"}${Math.abs(foul.season_wins).toFixed(2)}`,
+    foul ? tile("Foul trouble", winsText(foul.season_wins),
                 "wins in an 82-game season, from resting players near the 6-foul limit",
                 foulClear ? "A real effect" : "Could be chance", foulClear, "foul-detail")
          : tile("Foul trouble", "–", "not enough close games to measure", "Not measured", false, "foul-detail"));
@@ -573,9 +948,12 @@ const coachBoxes = new Map();  // coach name -> his box
 let currentTeamOf = {};  // current coach's name -> his team
 
 function coachBox(coach, team, detail) {
-  const box = element("button", {type: "button", class: "coach-box", "data-coach": coach.name, "aria-pressed": "false"});
-  box.append(element("span", {class: "team"}, TEAM_NAMES[team] || team),
-             element("span", {class: "who"}, `${coach.name} · ${detail}`));
+  const box = element("button", {type: "button", class: "coach-box", "data-coach": coach.name, "aria-pressed": "false",
+    style: `--order:${coachBoxes.size}`});
+  const words = element("span", {class: "box-words"});
+  words.append(element("span", {class: "team"}, TEAM_NAMES[team] || team),
+               element("span", {class: "who"}, `${coach.name} · ${detail}`));
+  box.append(teamBadge(team), words);
   box.addEventListener("click", () => openCoach(coach.name));
   coachBoxes.set(coach.name, box);
   return box;
@@ -585,7 +963,11 @@ function coachBox(coach, team, detail) {
 // to the pinned strip, his box is centered in it, and the page scrolls to his card.
 function openCoach(name) {
   showCoach(name);
-  document.getElementById("picker").setAttribute("class", "picker compact");
+  const picker = document.getElementById("picker");
+  picker.setAttribute("class", "picker compact");
+  // The strip's height depends on the screen's width and fonts, so the card clears what it really is.
+  if (picker.getBoundingClientRect && document.documentElement)
+    document.documentElement.style.setProperty("--strip", `${Math.ceil(picker.getBoundingClientRect().height)}px`);
   const box = coachBoxes.get(name);
   if (box && box.scrollIntoView) box.scrollIntoView({block: "nearest", inline: "center"});
   const card = document.getElementById("card");
@@ -607,21 +989,135 @@ function showCoach(name) {
   card.setAttribute("class", "card");
   nextFrame(() => card.setAttribute("class", "card entering"));
   const head = element("div", {class: "coach-head"});
+  const headBall = document.createElementNS ? document.createElementNS("http://www.w3.org/2000/svg", "svg") : null;
+  if (headBall) {
+    headBall.setAttribute("class", "head-ball");
+    headBall.setAttribute("viewBox", "0 0 40 40");
+    headBall.setAttribute("aria-hidden", "true");
+    headBall.innerHTML = `<circle cx="20" cy="20" r="18"/>${BALL_SEAMS}`;
+    headBall.setAttribute("fill", "none");
+    headBall.setAttribute("stroke", "#fff");
+    headBall.setAttribute("stroke-width", "2");
+    head.append(headBall);
+  }
   head.append(element("h2", {}, coach.name), element("p", {class: "teams-line"},
     coach.teams.map(stint => `${TEAM_NAMES[stint.team] || stint.team} ${stint.seasons}`).join(" · ") +
     ` · ${coach.games} games`));
-  card.append(head, statTiles(coach));
+  card.append(head, statTiles(coach), element("p", {class: "note tiles-note"},
+    "Timeouts and substitutions show what he usually does compared with other coaches, not whether " +
+    "it's right or whether he's a good coach. Foul trouble is the one score that judges a choice, " +
+    "against a model of win chances that can't see everything he can, like matchups or who is playing well that night."));
   const timeouts = DATA.coaches.map(other => other.timeouts.ratio);
   const substitutions = DATA.coaches.map(other => other.substitutions.ratio);
   card.append(movesSection(coach));
   card.append(
     decisionSection(coach.name, "Timeouts", "timeout calls", coach.timeouts, timeouts,
-      "Excludes TV timeouts the scorer forces.", "timeouts-detail"),
+      "Excludes TV timeouts the scorer forces.", "timeouts-detail", coach.timeout_seasons || []),
     decisionSection(coach.name, "Substitutions", "substitutions", coach.substitutions, substitutions,
-      "Accounts for which players he has.", "substitutions-detail"),
+      "Accounts for which players he has.", "substitutions-detail", coach.substitution_seasons || []),
     foulSection(coach));
   if (coach.teams.length > 1) card.append(teamsSection(coach));
+  markOnMap(coach);
+  slideUpOnScroll(card);
+  if (motionAllowed()) {  // the numbers are counting up: screen readers wait for them to settle
+    card.setAttribute("aria-busy", "true");
+    setTimeout(() => card.setAttribute("aria-busy", "false"), 800);
+  }
   history.replaceState(null, "", `#${encodeURIComponent(coach.name)}`);
+}
+
+// Today's coaches whose habit clearly differs from an average coach (the "A real habit" test on
+// his tiles), the most extreme one of each kind, so a first-time visitor sees something a coach
+// really does differently before picking anyone. A kind with no clear standout is left out.
+function standoutPicks() {
+  const today = DATA.coaches.filter(coach => coach.name in currentTeamOf);
+  const mostOf = (pool, score) => pool.reduce((best, coach) => (best && score(best) >= score(coach) ? best : coach), null);
+  const habit = (label, task, noun, sign) => {
+    const clear = today.filter(coach => (sign > 0 ? coach[task].tendency_low > 1 : coach[task].tendency_high < 1));
+    const coach = mostOf(clear, candidate => sign * candidate[task].ratio);
+    if (!coach) return null;
+    const [, value, meaning] = decisionTile(label, noun, coach[task]);
+    return {label, coach, value, meaning};
+  };
+  const costly = today.filter(coach => coach.foul_trouble && coach.foul_trouble.high < 0);
+  const foulCoach = mostOf(costly, coach => -coach.foul_trouble.season_wins);
+  return [
+    habit("Most timeouts", "timeouts", "timeouts", 1),
+    habit("Fewest timeouts", "timeouts", "timeouts", -1),
+    habit("Most substitutions", "substitutions", "player swaps", 1),
+    habit("Fewest substitutions", "substitutions", "player swaps", -1),
+    foulCoach && {label: "Costliest foul habit", coach: foulCoach, value: winsText(foulCoach.foul_trouble.season_wins),
+                  meaning: "wins a season his foul-trouble benching costs"},
+  ].filter(Boolean);
+}
+
+function standouts() {
+  const picks = standoutPicks();
+  const grid = document.getElementById("standout-grid");
+  picks.forEach((pick, order) => {
+    const team = currentTeamOf[pick.coach.name];
+    const box = element("button", {type: "button", class: "standout", "data-coach": pick.coach.name,
+      style: `--order:${order};--team:${TEAM_COLORS[team] || "var(--accent)"}`});
+    const number = element("span", {class: "value"}, pick.value);
+    const who = element("span", {class: "who"});
+    const words = element("span", {class: "who-words"});
+    words.append(element("span", {class: "name"}, pick.coach.name), element("span", {class: "where"}, nickname(team)));
+    who.append(teamBadge(team), words);
+    box.append(element("span", {class: "label"}, pick.label), number, element("span", {class: "meaning"}, pick.meaning), who);
+    box.addEventListener("click", () => openCoach(pick.coach.name));
+    grid.append(box);
+    onceOpeningEnds(() => countUp(number, 900));
+  });
+  document.getElementById("standouts").hidden = picks.length === 0;
+}
+
+// The league map: every coach placed by his timeouts (across) and substitutions (up), both on one
+// log scale centered on an average coach, so equal distances mean equal multiples either way.
+const mapDots = new Map();  // coach name -> his dot
+let mapScale = null, mapName = null;
+
+function leagueMap() {
+  const frame = document.getElementById("map-frame");
+  if (!frame) return;
+  const logs = DATA.coaches.flatMap(coach => [coach.timeouts.ratio, coach.substitutions.ratio])
+    .filter(ratio => ratio > 0).map(ratio => Math.abs(Math.log(ratio)));
+  if (!logs.length) return;
+  const reach = Math.max(...logs) * 1.15;  // room past the farthest coach so no dot sits on the edge
+  mapScale = ratio => 50 + Math.log(ratio) / reach * 46;  // percent of the frame; average is the middle
+  frame.setAttribute("role", "img");
+  frame.setAttribute("aria-label", `${DATA.coaches.length} coaches by how often they call timeouts and substitute, compared with an average coach`);
+  frame.append(element("div", {class: "map-line across", style: "top:50%"}), element("div", {class: "map-line down", style: "left:50%"}));
+  [["top left", "Fewer timeouts, more swaps"], ["top right", "More of both"],
+   ["bottom left", "Fewer of both"], ["bottom right", "More timeouts, fewer swaps"]].forEach(([where, words]) =>
+    frame.append(element("span", {class: `map-corner ${where}`}, words)));
+  DATA.coaches.forEach(coach => {
+    const team = currentTeamOf[coach.name];
+    const dot = element("div", {class: team ? "map-dot" : "map-dot former",
+      style: `left:${mapScale(coach.timeouts.ratio)}%;top:${100 - mapScale(coach.substitutions.ratio)}%` +
+             (team ? `;--team:${TEAM_COLORS[team] || "var(--accent)"}` : ""),
+      title: `${coach.name}: ${signedPercent(coach.timeouts.ratio)} timeouts, ${signedPercent(coach.substitutions.ratio)} substitutions`,
+      "data-coach": coach.name});
+    dot.addEventListener("click", () => openCoach(coach.name));
+    mapDots.set(coach.name, dot);
+    frame.append(dot);
+  });
+  mapName = element("span", {class: "map-name"});
+  frame.append(mapName);
+  document.getElementById("league-map").hidden = false;
+}
+
+// His dot ringed and named on the map.
+function markOnMap(coach) {
+  if (!mapScale) return;
+  mapDots.forEach((dot, name) => {
+    const base = currentTeamOf[name] ? "map-dot" : "map-dot former";
+    dot.setAttribute("class", name === coach.name ? `${base} picked` : base);
+  });
+  const x = mapScale(coach.timeouts.ratio), y = 100 - mapScale(coach.substitutions.ratio);
+  // The name sits beside his dot, on whichever side has room.
+  const side = x > 55 ? `right:${100 - x}%;margin-right:14px` : `left:${x}%;margin-left:14px`;
+  mapName.setAttribute("style", `top:${y}%;${side}`);
+  mapName.textContent = coach.name;
 }
 
 function lastName(name) {
@@ -629,10 +1125,183 @@ function lastName(name) {
   return parts[parts.length - 1];
 }
 
+// "Who would win?": a home team and a visitor, each team's chance from its rating, and how
+// often a call that size came true in the held-out season.
+function matchupCard() {
+  const prediction = DATA.game_prediction;
+  const card = document.getElementById("matchup");
+  if (!prediction || !card) return;
+  card.hidden = false;
+  const teams = Object.keys(prediction.ratings).sort((a, b) => (TEAM_NAMES[a] || a).localeCompare(TEAM_NAMES[b] || b));
+  const picked = {home: null, away: null};
+  let choosing = "home";  // which slot the team grid fills next; null once both are picked
+
+  const slot = side => {
+    const button = element("button", {type: "button", class: "slot", "data-side": side});
+    button.addEventListener("click", () => { choosing = side; update(); });
+    return button;
+  };
+  const slots = {home: slot("home"), away: slot("away")};
+  const swap = element("button", {type: "button", class: "vs", "aria-label": "Swap home and away"}, "VS");
+  swap.append(element("span", {class: "vs-caption"}, "swap"));
+  swap.addEventListener("click", () => { [picked.home, picked.away] = [picked.away, picked.home]; update(); });
+  const matchup = element("div", {class: "slots"});
+  matchup.append(slots.home, swap, slots.away);
+
+  const prompt = element("p", {class: "grid-prompt"});
+  const grid = element("div", {class: "team-grid"});
+  const choices = new Map(teams.map(team => {
+    const choice = element("button", {type: "button", class: "team-choice", "data-team": team});
+    choice.append(teamBadge(team), element("span", {}, nickname(team)));
+    choice.addEventListener("click", () => {
+      picked[choosing] = team;
+      const other = choosing === "home" ? "away" : "home";
+      choosing = picked[other] ? null : other;
+      update();
+    });
+    grid.append(choice);
+    return [team, choice];
+  }));
+  const chooser = element("div", {class: "team-chooser"});
+  chooser.append(prompt, grid);
+
+  const result = element("div", {class: "matchup-result"});
+  const how = element("details", {class: "how"});
+  how.append(element("summary", {}, "How this works"),
+    element("p", {}, `Each team's chance comes from its point margin through the ${prediction.season} regular season, ` +
+      "blended with the season before, plus home court. Injuries, trades and rest since then are not included."),
+    element("p", {}, "The coaches' habits are not in these chances: in close finishes, no coach won measurably more " +
+      "often than the score, clock and team strength predict. Foul trouble is in wins a season."));
+  card.append(element("h2", {}, "Who would win?"), element("p", {class: "detail"}, "Pick a home team and a visitor."),
+              matchup, chooser, result, how);
+
+  function update() {
+    ["home", "away"].forEach(side => {
+      const team = picked[side], button = slots[side];
+      button.setAttribute("aria-expanded", String(choosing === side));
+      button.setAttribute("aria-label", `${side === "home" ? "Home" : "Visiting"} team: ${team ? TEAM_NAMES[team] || team : "not picked"}. Change`);
+      const words = element("span", {class: "slot-words"});
+      words.append(element("span", {class: "side"}, side === "home" ? "Home" : "Away"),
+                   element("span", {class: team ? "slot-team" : "slot-team empty"}, team ? nickname(team) : "Pick a team"));
+      button.replaceChildren(team ? teamBadge(team) : element("span", {class: "badge open"}, "?"), words);
+    });
+    chooser.hidden = choosing === null;
+    if (choosing) {
+      prompt.textContent = choosing === "home" ? "Pick the home team" : "Pick the visiting team";
+      const other = picked[choosing === "home" ? "away" : "home"];
+      choices.forEach((choice, team) => {
+        choice.setAttribute("aria-pressed", String(picked[choosing] === team));
+        if (team === other) choice.setAttribute("disabled", "");
+        else if (choice.removeAttribute) choice.removeAttribute("disabled");
+        else delete choice.attributes.disabled;
+      });
+    }
+    showResult();
+  }
+
+  function showResult() {
+    result.replaceChildren();
+    if (!picked.home || !picked.away) {
+      result.append(element("p", {class: "detail"}, "Pick both teams to see who's favored."));
+      return;
+    }
+    const gap = prediction.ratings[picked.home] - prediction.ratings[picked.away];
+    const homeChance = 1 / (1 + Math.exp(-(prediction.home_edge + prediction.slope * gap)));
+    const homePercent = Math.round(homeChance * 100);  // the two shown chances always add to 100
+    const labels = element("div", {class: "split-labels"});
+    [[picked.home, homePercent, "at home"], [picked.away, 100 - homePercent, "away"]].forEach(([team, shownPercent, where]) => {
+      const side = element("div", {class: "split-team"});
+      const words = element("span", {class: "split-words"});
+      const chance = element("span", {class: "chance"}, `${shownPercent}%`);
+      words.append(chance, element("span", {class: "split-name"}, `${TEAM_NAMES[team] || team} (${where})`));
+      side.append(words);
+      labels.append(side);
+      countUp(chance, 600);
+    });
+    const bar = element("div", {class: "split-bar", role: "img",
+      "aria-label": `${TEAM_NAMES[picked.home]} ${homePercent}%, ${TEAM_NAMES[picked.away]} ${100 - homePercent}%`});
+    const homePart = element("span", {class: "home-part", style: `background:${TEAM_COLORS[picked.home]};flex-basis:50%`});
+    const awayPart = element("span", {class: "away-part", style: `background:${TEAM_COLORS[picked.away]};flex-basis:50%`});
+    nextFrame(() => {
+      homePart.setAttribute("style", `background:${TEAM_COLORS[picked.home]};flex-basis:${homeChance * 100}%`);
+      awayPart.setAttribute("style", `background:${TEAM_COLORS[picked.away]};flex-basis:${(1 - homeChance) * 100}%`);
+    });
+    bar.append(homePart, awayPart);
+    const favorite = homeChance >= 0.5 ? picked.home : picked.away;
+    const favoriteChance = Math.max(homeChance, 1 - homeChance);
+    const band = prediction.calibration.find(band => favoriteChance >= band.low && (favoriteChance < band.high || band.high === 1))
+      || prediction.calibration[prediction.calibration.length - 1];
+    result.append(labels, bar,
+      element("p", {class: "favored"}, homePercent === 50 ? "A coin flip." : `${TEAM_NAMES[favorite] || favorite} favored.`),
+      element("p", {class: "note track-record"}, band
+        ? `Track record: in ${prediction.season}, favorites given ${Math.round(band.low * 100)}% to ` +
+          `${Math.round(band.high * 100)}% won ${Math.round(band.favorite_won * 100)}% of ${band.games} games ` +
+          "(each predicted from earlier games only)."
+        : "No held-out season to check calls like this against yet."),
+      benches(picked.home, picked.away));
+  }
+
+  update();
+}
+
+// The two head coaches side by side, like a fight's tale of the tape: home on the left, away on
+// the right, each number against an average coach, bold where it is a real habit.
+function benches(home, away) {
+  const coachOf = team => DATA.coaches.find(coach => coach.name === (DATA.current_coaches || {})[team]);
+  const coaches = [coachOf(home), coachOf(away)];
+  const tape = element("div", {class: "tape"});
+  tape.append(element("h3", {}, "The benches"));
+  const names = element("div", {class: "tape-row tape-names"});
+  coaches.forEach((coach, index) => {
+    const team = index === 0 ? home : away;
+    const name = coach
+      ? element("button", {type: "button", class: "tape-coach", "data-coach": coach.name}, coach.name)
+      : element("span", {class: "tape-coach none"}, "No coach data");
+    if (coach) name.addEventListener("click", () => openCoach(coach.name));
+    const side = element("span", {class: "tape-side"});
+    side.append(teamBadge(team), name);
+    names.append(side);
+    if (index === 0) names.append(element("span", {class: "tape-label"}, "vs"));
+  });
+  tape.append(names);
+  const habit = (coach, task) => {
+    if (!coach) return ["–", false];
+    const [, value, , , clear] = decisionTile("", "", coach[task]);
+    return [value, clear];
+  };
+  const foul = coach => {
+    const audit = coach && coach.foul_trouble;
+    return audit ? [`${winsText(audit.season_wins)} wins`, audit.high < 0 || audit.low > 0] : ["–", false];
+  };
+  [["Timeouts", coach => habit(coach, "timeouts")], ["Substitutions", coach => habit(coach, "substitutions")],
+   ["Foul trouble", foul]].forEach(([label, read]) => {
+    const row = element("div", {class: "tape-row"});
+    const [left, right] = coaches.map(read);
+    row.append(element("span", {class: left[1] ? "tape-value clear" : "tape-value"}, left[0]),
+               element("span", {class: "tape-label"}, label),
+               element("span", {class: right[1] ? "tape-value clear" : "tape-value"}, right[0]));
+    tape.append(row);
+  });
+  tape.append(element("p", {class: "note"}, "Compared with an average coach. Bold: a real habit. Tap a name for his card."));
+  return tape;
+}
+
+function teamBadge(team) {
+  return element("span", {class: "badge", style: `background:${TEAM_COLORS[team] || "var(--accent)"}`, "aria-hidden": "true"}, team);
+}
+
+function nickname(team) {
+  const name = TEAM_NAMES[team] || team;
+  return name === "Portland Trail Blazers" ? "Trail Blazers" : name.split(" ").pop();
+}
+
 function start() {
+  openingTipOff();
   document.getElementById("data-line").textContent =
     `Regular seasons ${DATA.seasons}, ${DATA.games.toLocaleString()} games.`;
   currentTeamOf = Object.fromEntries(Object.entries(DATA.current_coaches).map(([team, name]) => [name, team]));
+  standouts();
+  leagueMap();
   const byName = name => DATA.coaches.find(coach => coach.name === name);
   Object.keys(DATA.current_coaches)
     .sort((a, b) => (TEAM_NAMES[a] || a).localeCompare(TEAM_NAMES[b] || b))
@@ -655,8 +1324,21 @@ function start() {
   const fromLink = () => decodeURIComponent(location.hash.slice(1));
   const isCoach = name => DATA.coaches.some(coach => coach.name === name);
   const mostGames = [...DATA.coaches].sort((a, b) => b.games - a.games)[0].name;
-  if (isCoach(fromLink())) openCoach(fromLink());
+  if (isCoach(fromLink())) {
+    openCoach(fromLink());
+    // The web fonts can arrive after that scroll and change the heights above the card, so land
+    // again once they are in, unless the visitor has already started moving around the page.
+    let moved = false;
+    const noteMove = () => { moved = true; };
+    if (globalThis.addEventListener && document.fonts) {
+      ["wheel", "touchstart", "keydown", "pointerdown"].forEach(kind => addEventListener(kind, noteMove, {once: true, passive: true}));
+      document.fonts.ready.then(() => {
+        if (!moved) document.getElementById("card").scrollIntoView({behavior: "smooth", block: "start"});
+      });
+    }
+  }
   else showCoach(mostGames);
+  matchupCard();
   // A new coach typed or pasted into the address bar of an open page opens like a tap.
   // (Picking a coach rewrites the address with replaceState, which does not fire this.)
   if (globalThis.addEventListener) addEventListener("hashchange", () => { if (isCoach(fromLink())) openCoach(fromLink()); });

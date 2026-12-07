@@ -24,6 +24,7 @@ Usage:
 """
 
 import argparse
+import dataclasses
 from itertools import product
 from pathlib import Path
 
@@ -286,11 +287,23 @@ def season_weighted_taus(task_name: str) -> dict[str, float]:
     return {**CHOSEN_TAUS[task_name], "season": SEASON_DRIFT_SD[task_name]}
 
 
-def fit_on_all_games(connection: duckdb.DuckDBPyConnection, task_name: str, taus: dict[str, float] | None = None):
-    """Pooled model plus group effects fit on every game, with the spreads chosen in the
-    full-season test unless others are given. Returns (group effects model, rows, pooled
-    log-odds)."""
+def describing_task(task_name: str):
+    """The task with each season's league-wide level added to the pooled model, for describing
+    coaches on every game. The league changed: on 2021-22 to 2025-26, players taken out ran from
+    8% under the season-blind model's expectation (2021-22) to 14% over it (2025-26), timeouts
+    from 6% under to 7% over. Without the level, a coach who only coached recent seasons carries
+    the league's rise as his own habit (up to 10%), and every coach's season-by-season graph
+    carries the trend. Forecasts of unseen seasons keep the season-blind model (no level is known
+    for a season not yet played)."""
     task = TASKS[task_name]
+    return dataclasses.replace(task, categorical=task.categorical + ["season"])
+
+
+def fit_on_all_games(connection: duckdb.DuckDBPyConnection, task_name: str, taus: dict[str, float] | None = None):
+    """Pooled model (with each season's league level) plus group effects fit on every game,
+    with the spreads chosen in the full-season test unless others are given. Returns (group
+    effects model, rows, pooled log-odds)."""
+    task = describing_task(task_name)
     taus = taus or CHOSEN_TAUS[task_name]
     rows = load_task_rows(connection, task)
     pooled = build_model(task).fit(rows, rows[task.label])

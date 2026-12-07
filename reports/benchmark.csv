@@ -37,3 +37,7 @@ date,commit,task,model,log_loss,compared_with,gain,low,high,verdict,test_from,te
 2026-11-30,d168e8c,game winner,home team wins,0.687206,,,,,,2025-10-01,1230,1230
 2026-11-30,d168e8c,game winner,better record wins,0.631101,home team wins,0.081643,0.063668,0.100742,better,2025-10-01,1230,1230
 2026-11-30,d168e8c,game winner,team ratings,0.596339,better record wins,0.0550816,0.0313023,0.0775508,better,2025-10-01,1230,1230
+2026-12-05,c5380b4,game winner,home team wins,0.687206,,,,,,2025-10-01,1230,1230
+2026-12-05,c5380b4,game winner,better record wins,0.631101,home team wins,0.081643,0.063668,0.100742,better,2025-10-01,1230,1230
+2026-12-05,c5380b4,game winner,team ratings,0.596339,better record wins,0.0550816,0.0313023,0.0775508,better,2025-10-01,1230,1230
+2026-12-05,c5380b4,game winner,ratings + rest,0.597073,team ratings,-0.00123142,-0.00980586,0.00694489,no measurable difference,2025-10-01,1230,1230

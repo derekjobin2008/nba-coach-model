@@ -100,6 +100,19 @@ def test_roster_endpoint_agrees_with_head_coach_table(database):
     assert disagreements == []
 
 
+def test_coach_technicals_never_contradict_the_coach_table(database):
+    # A second NBA record of who was on each bench: technical fouls called on coaches,
+    # logged by name in a dated game. data/head_coaches.csv was written without a recorded
+    # source, so a technical on a listed head coach must land in a game of the team the
+    # table gives him that night ("contradicts"), and never in his team's games outside
+    # his dates ("date question"). Assistants (never listed for either team) are skipped.
+    query = (Path(__file__).resolve().parents[1] / "sql" / "checks" / "coach_technicals.sql").read_text()
+    verdicts = database.sql(query).df()
+    problems = verdicts[verdicts["verdict"].isin(["contradicts", "date question"])]
+    assert problems.empty, problems.to_string()
+    assert (verdicts["verdict"] == "confirms").sum() >= 500  # the check is really running
+
+
 @pytest.mark.parametrize("model", ["models/lineup_segments", "models/foul_trouble_effects",
                                    "models/foul_trouble_coach_policy", "models/timeout_run_effects",
                                    "08_decision_state"])
@@ -139,3 +152,53 @@ def test_no_usable_timeouts_after_four_in_the_fourth_quarter(database):
         WHERE s.period = 4 AND s.action_id > f.action_id
     """).fetchone()
     assert after_fourth > 0 and still_usable == 0
+
+
+def test_every_timeout_matches_the_nbas_own_running_count(database):
+    # An independent re-count (validation plan, claim 3): each timeout's description carries the
+    # league's count of the team's timeouts so far ("Reg.4" = its fourth). Our rows, after dropping
+    # coach's challenges, must number them 1, 2, 3, ... with no gap, extra or missing one.
+    # One known slip in the league's own count: in 0022500232 the Timberwolves' 5th timeout is
+    # written "Full 6" and the 6th "Full 6" again; the game's total still matches.
+    team_games, wrong_totals, mismatched_games = database.sql("""
+        WITH numbered AS (
+            SELECT game_id, team_id, team_timeouts_used,
+                   row_number() OVER (PARTITION BY game_id, team_id ORDER BY action_id) AS our_count
+            FROM decision_events WHERE event_type = 'timeout'
+        ),
+        per_team_game AS (
+            SELECT game_id, max(team_timeouts_used) AS league_total, max(our_count) AS our_total,
+                   bool_or(team_timeouts_used IS DISTINCT FROM our_count) AS any_mismatch
+            FROM numbered GROUP BY game_id, team_id
+        )
+        SELECT count(*), count(*) FILTER (WHERE league_total IS DISTINCT FROM our_total),
+               list(DISTINCT game_id) FILTER (WHERE any_mismatch)
+        FROM per_team_game
+    """).fetchone()
+    assert team_games > 12000 and wrong_totals == 0 and mismatched_games == ["0022500232"]
+
+
+def test_timeouts_at_a_tv_break_that_count_as_coach_calls_are_a_small_share_for_every_coach(database):
+    # The scorer forces a timeout at the first dead ball under 7:00 (charged to the home team) and
+    # under 3:00 (charged to the other team) when none has been taken. The flag follows that rule,
+    # so a visiting team's first timeout under 7:00, or the same team taking both, counts as a coach
+    # call even though it lands at the same TV break (checked 2026-12-06: a median 21 to 25 seconds
+    # after the mark either way). Fine while it is a small, even share of each coach's calls:
+    # 1.4% to 5.3% on 2021-22 to 2025-26, moving no coach more than about a point against the rest.
+    shares = database.sql("""
+        WITH numbered AS (
+            SELECT d.*, row_number() OVER w AS number, first_value(team_id) OVER w AS first_team
+            FROM decision_events AS d WHERE event_type = 'timeout' AND period <= 4
+            WINDOW w AS (PARTITION BY game_id, period ORDER BY action_id)
+        ),
+        calls AS (
+            SELECT game_id, team_id, NOT likely_mandatory AS coach_call,
+                   NOT likely_mandatory AND ((number = 1 AND period_seconds_left < 420)
+                                            OR (number = 2 AND period_seconds_left < 180)) AS at_tv_break
+            FROM numbered
+        )
+        SELECT coach_name, count(*) FILTER (WHERE at_tv_break) / count(*) FILTER (WHERE coach_call) AS share
+        FROM calls JOIN game_coaches USING (game_id, team_id)
+        GROUP BY coach_name HAVING count(DISTINCT game_id) >= 82
+    """).df()
+    assert len(shares) > 40 and shares["share"].max() < 0.07

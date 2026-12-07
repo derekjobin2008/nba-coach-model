@@ -36,5 +36,6 @@ def in_chrome(steps: list[dict], tmp_path: Path) -> list:
     return values
 
 
-def open_page(url: str, size: dict, dark: bool = False, link: str = "") -> dict:
-    return {"open": url + (f"#{link}" if link else ""), **size, "dark": dark}
+def open_page(url: str, size: dict, dark: bool = False, link: str = "", motion: bool = False) -> dict:
+    """Open the page; motion=True plays its animations (otherwise the browser asks for reduced motion)."""
+    return {"open": url + (f"#{link}" if link else ""), **size, "dark": dark, "motion": motion}

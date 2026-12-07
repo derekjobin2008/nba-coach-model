@@ -52,6 +52,8 @@ Tables, built in this order:
 
 Head coaches come from `data/head_coaches.csv`: each team's opening coach per season plus
 every in-season change (firing, interim, leave). Add a row there when a coach changes.
+Where it came from and how it is checked: `data/README.md`
+(`python -m coachmodel.coach_table_check`).
 The roster endpoint is not used as the source (it reports a post-season snapshot that
 includes off-season hires) but is checked against the table in `tests/test_full_data.py`.
 
@@ -105,6 +107,8 @@ PYTHONPATH=src .venv/bin/python -m coachmodel.spread_averaging --task timeout
 # Game prediction, first step: call each 2025-26 game from earlier games only, against
 # 'home team wins' and 'better record wins' (seconds; appends to reports/benchmark.csv)
 PYTHONPATH=src .venv/bin/python -m coachmodel.game_prediction
+# Do timeout-heavy coaches also substitute more? Each habit fit on a different half of the games
+PYTHONPATH=src .venv/bin/python -m coachmodel.style_check
 # Plant realistic bugs one at a time and check the tests catch each (about 20 minutes)
 PYTHONPATH=src .venv/bin/python scripts/mutation_check.py
 ```
@@ -145,3 +149,9 @@ seconds) and fails if the published page's numbers are stale; rebuild the page t
 model, or if a recorded run used different test games.
 `tests/test_full_data.py` also checks the full database against public facts (e.g. a fired
 coach's record) and skips until the data is downloaded and built.
+
+## License
+
+The code is under the MIT License (see `LICENSE`). It covers the code only. The NBA's
+play-by-play and game data, the numbers built from it, the coach names in
+`data/head_coaches.csv`, and the team colors are not covered by it and keep their own terms.
