@@ -163,3 +163,35 @@ season,team,coach_name,from_date,note,games,confirming_technicals,first_confirme
 2025-26,TOR,Darko Rajakovic,2025-10-01,opening coach,82,4,2025-11-23,True
 2025-26,UTA,Will Hardy,2025-10-01,opening coach,82,5,2025-10-22,True
 2025-26,WAS,Brian Keefe,2025-10-01,opening coach,82,5,2025-11-07,True
+2026-27,ATL,Quin Snyder,2026-10-01,opening coach,22,0,,True
+2026-27,BKN,Jordi Fernandez,2026-10-01,opening coach,21,0,,True
+2026-27,BOS,Joe Mazzulla,2026-10-01,opening coach,23,0,,True
+2026-27,CHA,Charles Lee,2026-10-01,opening coach,20,1,2026-11-15,True
+2026-27,CHI,Tiago Splitter,2026-10-01,opening coach,21,1,2026-11-11,True
+2026-27,CLE,Kenny Atkinson,2026-10-01,opening coach,23,2,2026-10-29,True
+2026-27,DAL,Dusty May,2026-10-01,opening coach,22,0,,True
+2026-27,DEN,David Adelman,2026-10-01,opening coach,21,0,,True
+2026-27,DET,J.B. Bickerstaff,2026-10-01,opening coach,22,3,2026-10-30,True
+2026-27,GSW,Steve Kerr,2026-10-01,opening coach,21,2,2026-10-23,True
+2026-27,HOU,Ime Udoka,2026-10-01,opening coach,23,2,2026-11-04,True
+2026-27,IND,Rick Carlisle,2026-10-01,opening coach,22,1,2026-11-18,True
+2026-27,LAC,Tyronn Lue,2026-10-01,opening coach,22,0,,True
+2026-27,LAL,JJ Redick,2026-10-01,opening coach,23,3,2026-11-01,True
+2026-27,MEM,Tuomas Iisalo,2026-10-01,opening coach,24,2,2026-10-31,True
+2026-27,MIA,Erik Spoelstra,2026-10-01,opening coach,21,0,,True
+2026-27,MIL,Taylor Jenkins,2026-10-01,opening coach,24,1,2026-11-18,True
+2026-27,MIN,Chris Finch,2026-10-01,opening coach,24,1,2026-11-19,True
+2026-27,NOP,Jamahl Mosley,2026-10-01,opening coach,23,3,2026-10-23,True
+2026-27,NYK,Mike Brown,2026-10-01,opening coach,23,1,2026-11-13,True
+2026-27,OKC,Mark Daigneault,2026-10-01,opening coach,23,2,2026-11-11,True
+2026-27,ORL,Sean Sweeney,2026-10-01,opening coach,21,0,,True
+2026-27,PHI,Nick Nurse,2026-10-01,opening coach,24,0,,True
+2026-27,PHX,Jordan Ott,2026-10-01,opening coach,22,0,,True
+2026-27,POR,Micah Nori,2026-10-01,opening coach,23,0,,True
+2026-27,SAC,Doug Christie,2026-10-01,opening coach,21,1,2026-11-06,False
+2026-27,SAC,Mike Woodson,2026-12-04,interim after Christie fired 2026-12-03,1,0,,False
+2026-27,SAS,Mitch Johnson,2026-10-01,opening coach,24,0,,True
+2026-27,TOR,Darko Rajakovic,2026-10-01,opening coach,21,2,2026-11-01,True
+2026-27,UTA,Will Hardy,2026-10-01,opening coach,24,0,,True
+2026-27,WAS,Brian Keefe,2026-10-01,opening coach,20,0,,False
+2026-27,WAS,Adam Caporn,2026-11-29,interim after Keefe fired 2026-11-28,3,0,,False

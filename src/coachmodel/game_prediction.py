@@ -29,6 +29,7 @@ import pandas as pd
 from scipy.special import logit
 from sklearn.linear_model import LogisticRegression
 
+from coachmodel.baseline import before_frozen_end
 from coachmodel.benchmark import RESULTS_PATH, TEST_FROM, commit_id, verdict
 from coachmodel.build_db import DATABASE_PATH, REPO_ROOT
 from coachmodel.coach_effects import bootstrap_improvement, row_log_loss
@@ -130,7 +131,7 @@ def card_data(connection: duckdb.DuckDBPyConnection) -> dict:
     game), and how often calls of each size came true on the held-out season."""
     games = connection.sql(FEATURES_SQL.read_text()).df()
     before = pd.to_datetime(games["game_date"]) < pd.Timestamp(TEST_FROM)
-    train, test = games[before].reset_index(drop=True), games[~before].reset_index(drop=True)
+    train, test = games[before].reset_index(drop=True), before_frozen_end(games[~before])
     # With no held-out games (a small test build) there is no track record to show.
     held_out = 1 / (1 + np.exp(-predictions(train, test)["team ratings"])) if len(test) else np.array([])
     k_games, prior_weight = fit_rating_weights(games)
@@ -152,7 +153,7 @@ def main() -> None:
     parser.add_argument("--database", type=Path, default=DATABASE_PATH)
     args = parser.parse_args()
     with duckdb.connect(str(args.database), read_only=True) as connection:
-        games = connection.sql(FEATURES_SQL.read_text()).df()
+        games = before_frozen_end(connection.sql(FEATURES_SQL.read_text()).df())
     before = pd.to_datetime(games["game_date"]) < pd.Timestamp(TEST_FROM)
     train, test = games[before].reset_index(drop=True), games[~before].reset_index(drop=True)
     table = score(test, predictions(train, test), np.random.default_rng(124))

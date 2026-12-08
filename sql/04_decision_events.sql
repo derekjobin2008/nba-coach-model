@@ -15,8 +15,9 @@ WITH team_actions AS (
     FROM pbp
     JOIN games USING (game_id)
     WHERE action_type IN ('Timeout', 'Substitution')
-      -- Coach's challenges are logged as timeouts but are a different decision.
-      AND coalesce(sub_type, '') <> 'Coach Challenge'
+      -- Coach's challenges are logged as timeouts but are a different decision, and an
+      -- official's timeout ("Timeout: Official", first seen 2026-27) is not a coach's at all.
+      AND coalesce(sub_type, '') NOT IN ('Coach Challenge', 'Official')
 ),
 timeouts AS (
     SELECT

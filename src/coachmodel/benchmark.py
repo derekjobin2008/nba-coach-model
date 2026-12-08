@@ -40,7 +40,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import logit
 
-from coachmodel.baseline import TASKS, build_model, split_by_date
+from coachmodel.baseline import TASKS, before_frozen_end, build_model, split_by_date
 from coachmodel.build_db import DATABASE_PATH, REPO_ROOT
 from coachmodel.coach_effects import (
     CHOSEN_TAUS, LEVEL_COLUMNS, GroupEffects, bootstrap_improvement, load_task_rows, pooled_log_odds, row_log_loss,
@@ -131,7 +131,7 @@ def main() -> None:
     task = TASKS[args.task]
 
     with duckdb.connect(str(args.database), read_only=True) as connection:
-        rows = load_task_rows(connection, task)
+        rows = before_frozen_end(load_task_rows(connection, task))
     train, test = (part.reset_index(drop=True) for part in split_by_date(rows, TEST_FROM))
     table = score_ladder(test, ladder_log_odds(train, test, args.task), task.label, np.random.default_rng(124))
     table.insert(0, "task", args.task)

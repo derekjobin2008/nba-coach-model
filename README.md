@@ -28,6 +28,12 @@ python3 -m venv .venv
 PYTHONPATH=src .venv/bin/python -m coachmodel.ingest --season 2024-25
 # Specific playoff games
 PYTHONPATH=src .venv/bin/python -m coachmodel.ingest --season 2023-24 --season-type Playoffs --game-id 0042300237
+# A season in progress: fetch the game, player and coach lists again (they change daily),
+# then download only finished games not saved yet
+PYTHONPATH=src .venv/bin/python -m coachmodel.ingest --season 2026-27 --refresh
+# Add a row to data/head_coaches.csv when a team's roster names a new head coach
+# (prints NEEDS A PERSON when an interim coach's predecessor has to be added by hand)
+PYTHONPATH=src .venv/bin/python -m coachmodel.coach_table_update --season 2026-27
 # Run sql/*.sql in order into data/coach.duckdb
 PYTHONPATH=src .venv/bin/python -m coachmodel.build_db
 ```
@@ -107,6 +113,11 @@ PYTHONPATH=src .venv/bin/python -m coachmodel.spread_averaging --task timeout
 # Game prediction, first step: call each 2025-26 game from earlier games only, against
 # 'home team wins' and 'better record wins' (seconds; appends to reports/benchmark.csv)
 PYTHONPATH=src .venv/bin/python -m coachmodel.game_prediction
+# Does knowing who is missing help? Ratings + players who sat out the team's last game, then
+# + players who actually sat out (a perfect injury report), on 2025-26 (seconds)
+PYTHONPATH=src .venv/bin/python -m coachmodel.missing_players
+# Do coaches' habits really change from season to season, beyond chance? (about an hour)
+PYTHONPATH=src .venv/bin/python -m coachmodel.season_check
 # Do timeout-heavy coaches also substitute more? Each habit fit on a different half of the games
 PYTHONPATH=src .venv/bin/python -m coachmodel.style_check
 # Plant realistic bugs one at a time and check the tests catch each (about 20 minutes)
@@ -123,6 +134,11 @@ PYTHONPATH=src .venv/bin/python -m coachmodel.scout_report
 # Restyle only: rebuild the page from the cached results in data/scout_data.json
 PYTHONPATH=src .venv/bin/python -m coachmodel.scout_report --render
 ```
+
+During a season, `scripts/daily_update.sh` does the morning update in one go: download
+last night's games, update the coach table, rebuild the database and the page, run the
+tests (stopping if any fail), then commit and push to the course repository. With
+`--publish` it also runs the public copy below.
 
 The page is one self-contained file (the data is embedded) served by GitHub Pages from
 `docs/` in the public repository: https://derekjobin2008.github.io/nba-coach-model/

@@ -37,7 +37,7 @@ const nodes = {"data-line": new Node("p"), "current-coaches": new Node("div"), "
                "former-group": new Node("details"), "former-summary": new Node("summary"),
                "picker": new Node("div"), "show-all": new Node("button"),
                "card": new Node("article"), "matchup": new Node("section"),
-               "standouts": new Node("section"), "standout-grid": new Node("div"),
+               "standouts": new Node("section"), "standout-grid": new Node("div"), "last-night": new Node("section"), "last-night-title": new Node("h2"), "night-list": new Node("div"), "night-note": new Node("p"),
                "league-map": new Node("section"), "map-frame": new Node("div")};
 nodes.picker.setAttribute("class", "picker");  // as in the page's HTML
 function clickCoach(name) {
@@ -550,6 +550,67 @@ def test_the_page_says_how_current_its_data_is_and_never_calls_itself_today():
     # Derek, 2026-12-07: "Today's standouts" listed coaches whose teams had not played; the data
     # ended at the 2025-26 regular season, so the page must say where it stops.
     page = render(DATA)
-    assert "Today" not in page
+    assert "Today's standouts" not in page and "Standout habits" in page
     assert run_page(page, then='console.log(nodes["data-line"].textContent)').strip().endswith(
         "6,150 games, through April 12, 2026.")
+
+
+def test_a_night_highlights_only_what_survives_many_comparisons():
+    from coachmodel.scout_report import benjamini_hochberg, two_sided
+
+    # 60 counts a night: one far off, the rest the kind chance gives.
+    p_values = [0.0001] + [0.03, 0.04] + [0.5] * 57
+    assert benjamini_hochberg(p_values, 0.10) == [True] + [False] * 59
+    assert benjamini_hochberg([0.001, 0.002, 0.003], 0.10) == [True, True, True]
+    # One timeout where an average coach calls about 9 in 140 chances is far off; 4 is not.
+    chances = np.full(140, 9 / 140)
+    assert two_sided(1, chances) < 0.01 and two_sided(9, chances) > 0.5
+
+
+def night_side(team, coach, timeouts, average, clear=False):
+    return {"team": team, "coach": coach,
+            "timeout": {"made": timeouts, "average": average, "usual": average, "p_value": 0.001 if clear else 0.6, "clear": clear},
+            "substitution": {"made": 30, "average": 31.0, "usual": 31.0, "p_value": 0.8, "clear": False}}
+
+
+NIGHT = {"date": "2026-12-06", "false_discovery_rate": 0.1, "games": [
+    {"game_id": "1", "home_points": 112, "away_points": 108,
+     "home": night_side("BOS", "Joe Mazzulla", 5, 4.9), "away": night_side("CHI", "Billy Donovan", 5, 4.6)},
+    {"game_id": "2", "home_points": 99, "away_points": 120,
+     "home": night_side("DEN", "Michael Malone", 1, 8.8, clear=True), "away": night_side("WAS", None, 3, 3.0)},
+]}
+
+
+@needs_node
+def test_last_night_shows_each_game_with_the_far_off_counts_first_and_opens_the_coach():
+    # Derek, 2026-12-07: the top of the page should be about last night's games, not habits.
+    output = run_page(render({**DATA, "last_night": NIGHT}), then="""
+        const list = nodes["night-list"];
+        console.log("HEAD " + nodes["last-night-title"].textContent + " / " + nodes["last-night"].hidden);
+        console.log("FIRST " + list.children[0].textContent);
+        console.log("REST " + list.children[1].textContent);
+        list.children[0].children[0].children[1].children[2].listeners.click();
+        console.log("OPENED " + nodes.card.textContent.slice(0, 20));
+    """)
+    head, first, rest, opened = (next(line for line in output.splitlines() if line.startswith(tag))
+                                 for tag in ("HEAD", "FIRST", "REST", "OPENED"))
+    assert "/ false" in head and ("Latest games" in head or "Last night" in head)
+    assert "WAS120at99DEN" in first.replace(" ", "")
+    assert "1avg8.8farfewertimeoutsthananaveragecoach" in first.replace(" ", "")
+    assert "No coach data" in first
+    assert "The other 1 games" in rest and "Joe Mazzulla" in rest
+    assert opened.startswith("OPENED Michael Malone")
+
+
+@needs_node
+def test_the_night_heading_never_claims_to_be_newer_than_the_data():
+    output = run_page(render({**DATA, "last_night": NIGHT}), then="""
+        console.log([nightHeading("2026-12-06", new Date(2026, 11, 7, 9)), nightHeading("2026-12-07", new Date(2026, 11, 7, 23)),
+                     nightHeading("2026-04-12", new Date(2026, 11, 7))].join(" | "));
+    """)
+    assert output.strip().splitlines()[-1] == "Last night | Today's games | Latest games: April 12, 2026"
+
+
+@needs_node
+def test_no_night_data_keeps_the_section_hidden():
+    assert run_page(render(DATA), then='console.log(nodes["last-night"].hidden)').strip().splitlines()[-1] == "true"

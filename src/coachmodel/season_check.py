@@ -40,7 +40,7 @@ from coachmodel.coach_effects import (
     LEVEL_COLUMNS, SEASON_DRIFT_SD, GroupEffects, describing_task, fit_on_all_games, load_task_rows,
     pooled_log_odds, season_weighted_taus,
 )
-from coachmodel.scout_report import SEASON_RANGE_WIDENING, habit_seasons
+from coachmodel.scout_report import SEASON_RANGE_WIDENING, at_least, habit_seasons
 from coachmodel.style_check import HALVES_SQL
 
 CLEAR = norm.ppf(0.975)
@@ -50,14 +50,6 @@ def chance_of_clear(information: np.ndarray, drift_sd: float) -> np.ndarray:
     """Probability a season clears the line when the coach did not change at all."""
     shrink = information / (information + 1 / drift_sd**2)
     return 2 * norm.cdf(-CLEAR / np.sqrt(shrink))
-
-
-def at_least(count: int, probabilities: np.ndarray) -> float:
-    """P(at least count successes) for independent trials with these probabilities."""
-    distribution = np.array([1.0])
-    for probability in probabilities:
-        distribution = np.convolve(distribution, [1 - probability, probability])
-    return float(distribution[count:].sum())
 
 
 def departure_summary(seasons: pd.DataFrame, drift_sd: float) -> dict:

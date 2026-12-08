@@ -100,3 +100,25 @@ def test_team_ratings_beat_the_better_record_at_calling_games():
     ratings = latest.set_index("model").loc["team ratings"]
     assert ratings["compared_with"] == "better record wins"
     assert ratings["verdict"] == "better", f"team ratings gain {ratings['gain']:+.2%}"
+
+
+
+def test_who_sat_out_last_game_improves_win_calls():
+    # Measured 2026-12-07 before any page change: rotation players who missed their team's
+    # previous game (no injury report needed) improve team ratings with a range above zero.
+    results = pd.read_csv(RESULTS_PATH)
+    runs = results[results["task"] == "game winner, missing players"]
+    assert len(runs) > 0, "run python -m coachmodel.missing_players"
+    latest = runs[(runs["date"] == runs["date"].iloc[-1]) & (runs["commit"] == runs["commit"].iloc[-1])]
+    row = latest.set_index("model").loc["ratings + out last game"]
+    assert row["compared_with"] == "team ratings"
+    assert row["verdict"] == "better", f"out-last-game gain {row['gain']:+.2%}"
+
+
+def test_this_seasons_games_never_join_the_frozen_2025_26_test():
+    from coachmodel.baseline import before_frozen_end
+    from coachmodel.benchmark import TEST_FROM
+
+    games = pd.DataFrame({"game_date": pd.to_datetime(["2025-04-10", "2025-10-22", "2026-04-12", "2026-10-20"])})
+    kept = before_frozen_end(games)["game_date"].dt.strftime("%Y-%m-%d").tolist()
+    assert kept == ["2025-04-10", "2025-10-22", "2026-04-12"] and TEST_FROM == "2025-10-01"

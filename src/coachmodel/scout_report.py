@@ -205,6 +205,100 @@ def seasons_for_page(table: pd.DataFrame) -> dict[str, list[dict]]:
             for coach_name, seasons in table.groupby(level=0)}
 
 
+def at_least(count: int, probabilities: np.ndarray) -> float:
+    """P(at least count successes) for independent trials with these probabilities (the
+    Poisson-binomial tail, by convolving one trial at a time)."""
+    distribution = np.array([1.0])
+    for probability in probabilities:
+        distribution = np.convolve(distribution, [1 - probability, probability])
+    return float(distribution[max(count, 0):].sum())
+
+
+def two_sided(count: int, probabilities: np.ndarray) -> float:
+    """How surprising count is, high or low, if each trial has these probabilities."""
+    return min(1.0, 2 * min(at_least(count, probabilities), 1 - at_least(count + 1, probabilities)))
+
+
+# A night has up to 60 comparisons (30 coaches, two habits), so about 3 would pass a 1-in-20
+# line by chance alone. Highlights control the false discovery rate instead (Benjamini-Hochberg):
+# about 1 in 10 highlighted counts may be chance.
+NIGHT_FALSE_DISCOVERY_RATE = 0.10
+
+
+def benjamini_hochberg(p_values: list[float], rate: float) -> list[bool]:
+    """Which p-values are discoveries at this false discovery rate: the largest k with the
+    k-th smallest p at or under k/m * rate, and every p at or under that one."""
+    order = sorted(range(len(p_values)), key=lambda index: p_values[index])
+    cutoff = -1.0
+    for rank, index in enumerate(order, start=1):
+        if p_values[index] <= rank / len(p_values) * rate:
+            cutoff = p_values[index]
+    return [p <= cutoff for p in p_values]
+
+
+LAST_NIGHT_SQL = """
+    -- The latest night of regular-season games with play-by-play: who played and the score.
+    WITH played AS (
+        SELECT DISTINCT game_id FROM pbp
+    )
+    SELECT game_id, game_date, home_team_id, away_team_id, home_team, away_team, home_points, away_points
+    FROM games JOIN played USING (game_id)
+    WHERE season_type = 'Regular Season'
+      AND game_date = (SELECT max(game_date) FROM games JOIN played USING (game_id) WHERE season_type = 'Regular Season')
+    ORDER BY game_id
+"""
+
+
+def night_counts(fitted, task_name: str, game_ids) -> pd.DataFrame:
+    """Per game and team: moves he made at the stoppages the model compares, how many an
+    average coach (this season's league level) would have made there, how many his own usual
+    habit predicts, and how surprising his count is next to the average coach's (two-sided)."""
+    model, rows, offset = fitted
+    chosen = rows["game_id"].isin(game_ids).to_numpy()
+    night = rows[chosen]
+    average = expit(offset[chosen])
+    usual = expit(offset[chosen] + model.effects_for(night))
+    labels = night[TASKS[task_name].label].to_numpy().astype(int)
+    result = []
+    for (game_id, team_id, coach_name), positions in night.groupby(["game_id", "team_id", "coach_name"]).indices.items():
+        made = int(labels[positions].sum())
+        result.append({"game_id": game_id, "team_id": team_id, "coach_name": coach_name, "made": made,
+                       "average": float(average[positions].sum()), "usual": float(usual[positions].sum()),
+                       "p_value": two_sided(made, average[positions])})
+    return pd.DataFrame(result)
+
+
+def last_night(connection, fits: dict) -> dict | None:
+    """The page's "Last night" section: each game on the latest night in the data, with both
+    coaches' timeouts and substitutions next to an average coach's in the same situations."""
+    games = connection.sql(LAST_NIGHT_SQL).df()
+    if games.empty:
+        return None
+    counts = {task_name: night_counts(fitted, task_name, games["game_id"]).set_index(["game_id", "team_id"])
+              for task_name, fitted in fits.items()}
+    result = []
+    for game in games.itertuples():
+        sides = {}
+        for side, team_id, team in (("home", game.home_team_id, game.home_team), ("away", game.away_team_id, game.away_team)):
+            entry = {"team": team, "coach": None}
+            for task_name, table in counts.items():
+                if (game.game_id, team_id) in table.index:
+                    row = table.loc[(game.game_id, team_id)]
+                    entry["coach"] = row["coach_name"]
+                    entry[task_name] = {key: (int(row[key]) if key == "made" else float(row[key]))
+                                        for key in ("made", "average", "usual", "p_value")}
+            sides[side] = entry
+        result.append({"game_id": game.game_id, "home_points": int(game.home_points),
+                       "away_points": int(game.away_points), **sides})
+    entries = [side[task_name] for game in result for side in (game["home"], game["away"])
+               for task_name in counts if task_name in side]
+    for entry, clear in zip(entries, benjamini_hochberg([entry["p_value"] for entry in entries],
+                                                        NIGHT_FALSE_DISCOVERY_RATE)):
+        entry["clear"] = clear
+    return {"date": games["game_date"].iloc[0].date().isoformat(), "games": result,
+            "false_discovery_rate": NIGHT_FALSE_DISCOVERY_RATE}
+
+
 def likely_moves(timeout_moves: pd.DataFrame, substitution_moves: pd.DataFrame, player_names: dict,
                  clearly_differs: dict) -> dict[str, dict]:
     """Per coach: his top moves at a close-game stoppage, ranked by probability."""
@@ -246,6 +340,7 @@ def compute(connection: duckdb.DuckDBPyConnection, min_games: int = MIN_GAMES, p
                          dict(connection.execute(PLAYER_NAMES_SQL, [str(players_path)]).fetchall()), clearly_differs)
     seasons = {task_name: seasons_for_page(habit_seasons(fit, task_name))
                for task_name, fit in (("timeout", timeout_fit), ("substitution", substitution_fit))}
+    night = last_night(connection, {"timeout": timeout_fit, "substitution": substitution_fit})
     print("rating teams for the who-would-win card...", flush=True)
     matchup = game_prediction.card_data(connection)
     print("running the foul-trouble audit...", flush=True)
@@ -303,6 +398,7 @@ def compute(connection: duckdb.DuckDBPyConnection, min_games: int = MIN_GAMES, p
         "close_game": {"max_margin": CLOSE_GAME_MAX_MARGIN, "max_seconds_left": CLOSE_GAME_MAX_SECONDS_LEFT},
         "situations": {"margins": SITUATION_MARGINS, "seconds": SITUATION_SECONDS},
         "game_prediction": matchup,
+        "last_night": night,
         "league_foul_trouble": league_foul_trouble_shares(connection),
         "coaches": coaches,
     }

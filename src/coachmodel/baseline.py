@@ -72,6 +72,15 @@ def load_features(connection: duckdb.DuckDBPyConnection, task: Task) -> pd.DataF
     return frame
 
 
+# The frozen benchmark's test season is 2025-26 and stays 2025-26 while this season's games
+# arrive: every frozen check drops games from this date on before splitting.
+FROZEN_SEASON_END = "2026-07-01"
+
+
+def before_frozen_end(frame: pd.DataFrame) -> pd.DataFrame:
+    return frame[pd.to_datetime(frame["game_date"]) < pd.Timestamp(FROZEN_SEASON_END)].reset_index(drop=True)
+
+
 def split_by_date(frame: pd.DataFrame, test_from: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Whole games on or after test_from are held out, so no game is in both sets."""
     is_test = frame["game_date"] >= pd.Timestamp(test_from)

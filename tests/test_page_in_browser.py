@@ -268,3 +268,33 @@ def test_the_league_map_keeps_every_dot_inside_and_a_tap_opens_that_coach(page_u
         }
         return {dots: dots.length, outside, opened, ringed, labelsOut};"""}], tmp_path)
     assert mapped == {"dots": len(data["coaches"]), "outside": 0, "opened": True, "ringed": True, "labelsOut": []}
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_last_nights_games_fit_a_phone_and_a_tap_opens_the_coach(page_url, tmp_path, dark):
+    # Derek, 2026-12-07: the top of the page should be the latest games.
+    url, data = page_url
+    [night] = in_chrome([open_page(url, PHONE, dark), {"run": """
+        const section = document.getElementById('last-night');
+        section.querySelectorAll('details').forEach(fold => { fold.open = true; });
+        const problems = [];
+        for (const game of section.querySelectorAll('.night-game')) {
+          const box = game.getBoundingClientRect();
+          const walker = document.createTreeWalker(game, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            if (!walker.currentNode.textContent.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(walker.currentNode);
+            const text = range.getBoundingClientRect();
+            if (text.right > box.right + 1 || text.left < box.left - 1) problems.push(walker.currentNode.textContent);
+          }
+        }
+        const name = [...section.querySelectorAll('.coach-name')].find(button =>
+          DATA.coaches.some(coach => coach.name === button.dataset.coach));
+        name.click();
+        await new Promise(resolve => setTimeout(resolve, 100));
+        return {shown: !section.hidden, games: section.querySelectorAll('.night-game').length, problems,
+                sideways: document.documentElement.scrollWidth > innerWidth,
+                opened: document.querySelector('.coach-head h2').textContent === name.dataset.coach};"""}], tmp_path)
+    assert night == {"shown": True, "games": len(data["last_night"]["games"]), "problems": [],
+                     "sideways": False, "opened": True}

@@ -6,6 +6,7 @@ costs a re-download: reruns skip files that already exist.
 
 Usage:
     python -m coachmodel.ingest --season 2024-25
+    python -m coachmodel.ingest --season 2026-27 --refresh   # a season in progress: new games since last time
     python -m coachmodel.ingest --season 2023-24 --season-type Playoffs --game-id 0042300217
 """
 
@@ -41,10 +42,11 @@ def season_file_stem(season: str, season_type: str) -> str:
     return f"{season}_{season_type.replace(' ', '_')}"
 
 
-def download_game_list(season: str, season_type: str) -> list[dict]:
-    """Save one row per team per game (two per game) as JSON records; return them."""
+def download_game_list(season: str, season_type: str, refresh: bool = False) -> list[dict]:
+    """Save one row per team per game (two per game) as JSON records; return them. refresh
+    fetches the list again (a season in progress gains games every night)."""
     path = RAW_DIR / "games" / f"{season_file_stem(season, season_type)}.json"
-    if path.exists():
+    if path.exists() and not refresh:
         return json.loads(path.read_text())
     frame = fetch_with_retries(
         lambda: leaguegamefinder.LeagueGameFinder(
@@ -61,10 +63,11 @@ def download_game_list(season: str, season_type: str) -> list[dict]:
     return json.loads(path.read_text())
 
 
-def download_player_list() -> None:
-    """Save every NBA player ever (id, full name) once; used to resolve short names."""
+def download_player_list(refresh: bool = False) -> None:
+    """Save every NBA player ever (id, full name); used to resolve short names. refresh fetches
+    it again, so a season in progress picks up rookies and new signings."""
     path = RAW_DIR / "players.json"
-    if path.exists():
+    if path.exists() and not refresh:
         return
     frame = fetch_with_retries(
         lambda: commonallplayers.CommonAllPlayers(
@@ -74,15 +77,16 @@ def download_player_list() -> None:
     path.write_text(frame.to_json(orient="records"))  # to_json writes null, not NaN
 
 
-def download_head_coaches(season: str, team_ids: list[int]) -> None:
+def download_head_coaches(season: str, team_ids: list[int], refresh: bool = False) -> None:
     """Save each team's head coach for the season (one request per team).
 
-    Only a cross-check: the endpoint reports a post-season snapshot that includes
-    off-season hires, so data/head_coaches.csv is the source of truth (see
-    tests/test_full_data.py).
+    For a finished season only a cross-check: the endpoint reports a post-season snapshot
+    that includes off-season hires, so data/head_coaches.csv is the source of truth (see
+    tests/test_full_data.py). For a season in progress the snapshot is today's staff, which
+    coach_table_update compares with the table to catch a change of coach.
     """
     path = RAW_DIR / "coaches" / f"{season}.json"
-    if path.exists():
+    if path.exists() and not refresh:
         return
     head_coach_frames = []
     for team_id in team_ids:
@@ -91,12 +95,23 @@ def download_head_coaches(season: str, team_ids: list[int]) -> None:
                 team_id=team_id, season=season, timeout=30
             ).get_data_frames()[1]
         )
-        head_coach_frames.append(coaches[coaches.COACH_TYPE == "Head Coach"])
+        # During a season an interim coach is listed as "Interim Head Coach".
+        head_coach_frames.append(coaches[coaches.COACH_TYPE.isin(["Head Coach", "Interim Head Coach"])])
         time.sleep(SECONDS_BETWEEN_REQUESTS + random.uniform(0, 1))
     path.parent.mkdir(parents=True, exist_ok=True)
     head_coaches = pd.concat(head_coach_frames)
     head_coaches["SEASON_LABEL"] = season  # the endpoint's SEASON is "2024" for 2024-25
     path.write_text(head_coaches.to_json(orient="records"))
+
+
+def finished_game_ids(games: list[dict]) -> list[str]:
+    """Games with a result for both teams. A game still being played has none yet, and its
+    play-by-play must not be saved: a saved game is never downloaded again."""
+    results = {}
+    for row in games:
+        results.setdefault(row["GAME_ID"], []).append(row["WL"])
+    return sorted(game_id for game_id, outcomes in results.items()
+                  if len(outcomes) == 2 and all(outcome in ("W", "L") for outcome in outcomes))
 
 
 def download_play_by_play(game_id: str) -> bool:
@@ -123,11 +138,13 @@ def main() -> None:
     parser.add_argument("--season", required=True, help='e.g. "2024-25"')
     parser.add_argument("--season-type", default="Regular Season", choices=["Regular Season", "Playoffs"])
     parser.add_argument("--game-id", action="append", help="only these games (repeatable)")
+    parser.add_argument("--refresh", action="store_true",
+                        help="fetch the game, player and coach lists again (a season in progress)")
     args = parser.parse_args()
 
-    download_player_list()
-    games = download_game_list(args.season, args.season_type)
-    game_ids = sorted({row["GAME_ID"] for row in games})
+    download_player_list(args.refresh)
+    games = download_game_list(args.season, args.season_type, args.refresh)
+    game_ids = finished_game_ids(games)
     if args.game_id:
         missing = set(args.game_id) - set(game_ids)
         if missing:
@@ -143,7 +160,7 @@ def main() -> None:
             failed.append(game_id)
             print(f"[{index}/{len(game_ids)}] {game_id} FAILED: {error}")
     print(f"done: {len(game_ids) - len(failed)} of {len(game_ids)} games cached in {RAW_DIR / 'pbp'}")
-    download_head_coaches(args.season, sorted({row["TEAM_ID"] for row in games}))
+    download_head_coaches(args.season, sorted({row["TEAM_ID"] for row in games}), args.refresh)
     if failed:
         print("failed games (rerun to retry):", " ".join(failed))
 

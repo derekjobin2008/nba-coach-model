@@ -58,6 +58,29 @@
   .coach-box .team { font-size: 1.1rem; font-weight: 700; line-height: 1.15; letter-spacing: 0.01em; }
   .coach-box .who { color: var(--muted); font-size: 0.88rem; }
   .former .coach-box { min-height: 0; }
+  .last-night { margin: 22px 0 0; }
+  .last-night[hidden] { display: none; }
+  .last-night h2 { margin: 0 0 10px; font-size: 1.35rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; }
+  .night-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+  .night-game { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .night-score { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px;
+                 font: 800 1.25rem/1 var(--display); font-variant-numeric: tabular-nums; }
+  .night-score .side { display: flex; align-items: center; gap: 6px; }
+  .night-score .side.home { justify-content: flex-end; }
+  .night-score .badge { width: 26px; height: 26px; font-size: 0.6rem; }
+  .night-score .lost { color: var(--muted); font-weight: 600; }
+  .night-score .at { color: var(--muted); font: 600 0.8rem/1 var(--body); }
+  .night-rows { display: grid; grid-template-columns: auto 1fr 1fr; gap: 4px 10px; margin-top: 8px; font-size: 0.88rem; align-items: baseline; }
+  .night-rows .what { color: var(--muted); font-size: 0.8rem; }
+  .night-rows .coach-name { background: none; border: 0; padding: 0; font: 600 0.88rem/1.2 var(--body); color: var(--ink);
+                            text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); }
+  .night-rows .count b { font: 800 1.05rem/1 var(--display); font-variant-numeric: tabular-nums; }
+  .night-rows .count .avg { color: var(--muted); font-size: 0.8rem; }
+  .night-rows .count.clear { color: var(--accent); }
+  .night-rows .count.clear .why { display: block; font-size: 0.75rem; font-weight: 700; }
+  .last-night details { margin-top: 8px; }
+  .last-night summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 6px 0; }
+  .last-night details > .night-games { margin-top: 8px; }
   .standouts { margin: 22px 0 0; }
   .standouts[hidden] { display: none; }
   .standouts h2 { margin: 0 0 10px; font-size: 1.35rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; }
@@ -416,6 +439,12 @@
       <path d="M95 120A45 45 0 0 0 185 120"/><path d="M118 40A22 22 0 0 0 162 40"/>
     </svg>
   </header>
+
+  <section class="last-night" id="last-night" aria-labelledby="last-night-title" hidden>
+    <h2 id="last-night-title">Last night</h2>
+    <div id="night-list"></div>
+    <p class="note" id="night-note"></p>
+  </section>
 
   <section class="standouts" id="standouts" aria-labelledby="standouts-title" hidden>
     <h2 id="standouts-title">Standout habits</h2>
@@ -1051,6 +1080,81 @@ function standoutPicks() {
   ].filter(Boolean);
 }
 
+// "Last night" only when it was; otherwise the date, so the page never claims to be newer than it is.
+function nightHeading(isoDate, now = new Date()) {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(year, month - 1, day)) / 86400000);
+  if (days === 0) return "Today's games";
+  if (days === 1) return "Last night";
+  return `Latest games: ${dayName(isoDate)}`;
+}
+
+function nightCount(entry, noun) {
+  const cell = element("span", {class: entry && entry.clear ? "count clear" : "count"});
+  if (!entry) {
+    cell.append("–");
+    return cell;
+  }
+  cell.append(element("b", {}, String(entry.made)), " ", element("span", {class: "avg"}, `avg ${entry.average.toFixed(1)}`));
+  if (entry.clear) cell.append(element("span", {class: "why"},
+    `${entry.made > entry.average ? "far more" : "far fewer"} ${noun} than an average coach`));
+  return cell;
+}
+
+function nightGame(game) {
+  const box = element("div", {class: "night-game"});
+  const score = element("div", {class: "night-score"});
+  const awayWon = game.away_points > game.home_points;
+  const away = element("span", {class: "side away"}), home = element("span", {class: "side home"});
+  away.append(teamBadge(game.away.team), element("span", {class: awayWon ? "" : "lost"}, String(game.away_points)));
+  home.append(element("span", {class: awayWon ? "lost" : ""}, String(game.home_points)), teamBadge(game.home.team));
+  score.append(away, element("span", {class: "at"}, "at"), home);
+  const rows = element("div", {class: "night-rows"});
+  rows.append(element("span", {class: "what"}, ""));
+  [game.away, game.home].forEach(side => {
+    if (!side.coach) return rows.append(element("span", {class: "what"}, "No coach data"));
+    const name = element("button", {type: "button", class: "coach-name", "data-coach": side.coach}, side.coach);
+    if (DATA.coaches.some(coach => coach.name === side.coach)) name.addEventListener("click", () => openCoach(side.coach));
+    rows.append(name);
+  });
+  [["timeout", "Timeouts", "timeouts"], ["substitution", "Substitutions", "substitutions"]].forEach(([kind, label, noun]) => {
+    rows.append(element("span", {class: "what"}, label), nightCount(game.away[kind], noun), nightCount(game.home[kind], noun));
+  });
+  box.append(score, rows);
+  return box;
+}
+
+function lastNight() {
+  const night = DATA.last_night;
+  const section = document.getElementById("last-night");
+  section.hidden = true;
+  if (!night || !night.games.length) return;
+  document.getElementById("last-night-title").textContent = nightHeading(night.date);
+  const stands = game => ["home", "away"].some(side => ["timeout", "substitution"].some(kind => game[side][kind] && game[side][kind].clear));
+  const standing = night.games.filter(stands), rest = night.games.filter(game => !stands(game));
+  const list = document.getElementById("night-list");
+  if (standing.length) {
+    const grid = element("div", {class: "night-games"});
+    standing.forEach(game => grid.append(nightGame(game)));
+    list.append(grid);
+  } else {
+    list.append(element("p", {class: "detail"}, "No coach was far from an average coach in these games."));
+  }
+  if (rest.length) {
+    const more = element("details", {});
+    more.append(element("summary", {}, standing.length ? `The other ${rest.length} games` : `All ${rest.length} games`));
+    const grid = element("div", {class: "night-games"});
+    rest.forEach(game => grid.append(nightGame(game)));
+    more.append(grid);
+    list.append(more);
+  }
+  document.getElementById("night-note").textContent =
+    "\"avg\" is what an average coach would have done in the same moments this season. Colored: too far from " +
+    "average to be chance (about 1 in " + Math.round(1 / night.false_discovery_rate) + " colored counts may still be). " +
+    "Only stoppages the model compares are counted, so a box score can show more."
+  section.hidden = false;
+}
+
 function standouts() {
   const picks = standoutPicks();
   const grid = document.getElementById("standout-grid");
@@ -1309,6 +1413,7 @@ function start() {
     `Regular seasons ${DATA.seasons}, ${DATA.games.toLocaleString()} games` +
     (DATA.latest_game ? `, through ${dayName(DATA.latest_game)}.` : ".");
   currentTeamOf = Object.fromEntries(Object.entries(DATA.current_coaches).map(([team, name]) => [name, team]));
+  lastNight();
   standouts();
   leagueMap();
   const byName = name => DATA.coaches.find(coach => coach.name === name);

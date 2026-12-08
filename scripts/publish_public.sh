@@ -16,11 +16,13 @@ message="${1:-Update from main}"
 cd "$(git rev-parse --show-toplevel)"
 git fetch --quiet public
 
-# Build the snapshot's tree in a throwaway index so the working copy is untouched.
+# Build the snapshot's tree in a throwaway index so the working copy is untouched. -f: on a
+# branch other than main, git rm otherwise refuses files that differ between main and the
+# checked-out branch; only the throwaway index changes.
 export GIT_INDEX_FILE="$(git rev-parse --git-dir)/public-index"
 trap 'rm -f "$GIT_INDEX_FILE"' EXIT
 git read-tree main
-git rm --cached -r -q --ignore-unmatch $EXCLUDED_PATHS
+git rm --cached -r -q -f --ignore-unmatch $EXCLUDED_PATHS
 tree=$(git write-tree)
 
 if git rev-parse -q --verify refs/remotes/public/main >/dev/null; then

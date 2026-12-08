@@ -26,6 +26,7 @@ import pandas as pd
 from scipy.optimize import minimize
 from scipy.special import expit, logit
 
+from coachmodel.baseline import before_frozen_end
 from coachmodel.benchmark import TEST_FROM, verdict
 from coachmodel.build_db import DATABASE_PATH
 from coachmodel.coach_effects import bootstrap_improvement, row_log_loss
@@ -102,8 +103,8 @@ def main() -> None:
     parser.add_argument("--database", type=Path, default=DATABASE_PATH)
     args = parser.parse_args()
     with duckdb.connect(str(args.database), read_only=True) as connection:
-        rows = load_rows(connection)
-        games = connection.sql(CLOSE_FINISHES_SQL).df()
+        rows = before_frozen_end(load_rows(connection))
+        games = before_frozen_end(connection.sql(CLOSE_FINISHES_SQL).df())
     is_train = rows["game_date"] < pd.Timestamp(TEST_FROM)
     model = WinProbability().fit(rows[is_train])
     games["home_won"] = games["home_won"].astype(int)

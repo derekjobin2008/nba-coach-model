@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
-from coachmodel.baseline import TASKS, build_model, calibration_table, split_by_date
+from coachmodel.baseline import TASKS, before_frozen_end, build_model, calibration_table, split_by_date
 from coachmodel.build_db import DATABASE_PATH
 from coachmodel.coach_effects import (
     CHOSEN_TAUS, LEVEL_COLUMNS, GroupEffects, bootstrap_improvement, load_task_rows, pooled_log_odds,
@@ -65,7 +65,7 @@ def main() -> None:
 
     with duckdb.connect(str(args.database), read_only=True) as connection:
         rows = load_task_rows(connection, task)
-    rows = rows[rows["season_type"] == "Regular Season"].reset_index(drop=True)
+    rows = before_frozen_end(rows[rows["season_type"] == "Regular Season"])
     train, _ = split_by_date(rows, TEST_FROM)
     offset = pooled_log_odds(build_model(task).fit(train, train[task.label]), rows)
 
