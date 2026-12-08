@@ -28,7 +28,7 @@ from coachmodel.build_db import DATABASE_PATH, REPO_ROOT
 from coachmodel.coach_effects import (
     CHOSEN_TAUS, SEASON_DRIFT_SD, coach_rate_ratios, fit_on_all_games, pooled_log_odds, season_weighted_taus,
 )
-from coachmodel import game_prediction
+from coachmodel import game_prediction, missing_players
 from coachmodel.foul_trouble_audit import audit_coaches, league_foul_trouble_shares
 from coachmodel.spread_averaging import averaged_coach_effects
 
@@ -333,16 +333,17 @@ def compute(connection: duckdb.DuckDBPyConnection, min_games: int = MIN_GAMES, p
     print("fitting the season-weighted models for the likely-moves card...", flush=True)
     clearly_differs = {kind: (table["tendency_low"] > 1) | (table["tendency_high"] < 1)
                        for kind, table in (("timeout", timeouts), ("substitution", substitutions))}
+    player_names = dict(connection.execute(PLAYER_NAMES_SQL, [str(players_path)]).fetchall())
     timeout_fit = fit_on_all_games(connection, "timeout", season_weighted_taus("timeout"))
     substitution_fit = fit_on_all_games(connection, "substitution", season_weighted_taus("substitution"))
     moves = likely_moves(move_probabilities(timeout_fit, "timeout", timeout_season_sd),
                          move_probabilities(substitution_fit, "substitution", substitution_season_sd),
-                         dict(connection.execute(PLAYER_NAMES_SQL, [str(players_path)]).fetchall()), clearly_differs)
+                         player_names, clearly_differs)
     seasons = {task_name: seasons_for_page(habit_seasons(fit, task_name))
                for task_name, fit in (("timeout", timeout_fit), ("substitution", substitution_fit))}
     night = last_night(connection, {"timeout": timeout_fit, "substitution": substitution_fit})
     print("rating teams for the who-would-win card...", flush=True)
-    matchup = game_prediction.card_data(connection)
+    matchup = missing_players.card_data(connection, game_prediction.card_data(connection), player_names)
     print("running the foul-trouble audit...", flush=True)
     audit = audit_coaches(connection, rng)
     audit["cost rank"] = audit["cost per starter-game"].rank().astype(int)  # 1 = costs the most
@@ -398,7 +399,7 @@ def compute(connection: duckdb.DuckDBPyConnection, min_games: int = MIN_GAMES, p
         "close_game": {"max_margin": CLOSE_GAME_MAX_MARGIN, "max_seconds_left": CLOSE_GAME_MAX_SECONDS_LEFT},
         "situations": {"margins": SITUATION_MARGINS, "seconds": SITUATION_SECONDS},
         "game_prediction": matchup,
-        "last_night": night,
+        "last_night": night, "min_games": min_games,
         "league_foul_trouble": league_foul_trouble_shares(connection),
         "coaches": coaches,
     }

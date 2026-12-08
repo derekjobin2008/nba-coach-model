@@ -491,6 +491,47 @@ def test_the_benches_put_both_coaches_side_by_side_and_open_their_cards():
     assert "BOS Joe Mazzulla" not in nobody and "No coach data" in nobody  # Washington has no coach in the data
 
 
+
+@needs_node
+def test_a_new_coach_is_named_on_the_benches_with_why_he_has_no_numbers():
+    # Washington's interim coach (2026-27) has too few games for a card: name him, say why.
+    data = {**MATCHUP_DATA, "min_games": 40,
+            "current_coaches": {"BOS": "Joe Mazzulla", "WAS": "Adam Caporn"}}
+    output = run_page(render(data), then=PICK_TEAMS + """
+        choice("BOS").listeners.click();
+        choice("WAS").listeners.click();
+        console.log("TAPE " + result.children[result.children.length - 1].textContent);
+    """)
+    tape = " ".join(next(line for line in output.splitlines() if line.startswith("TAPE")).split())
+    assert "BOS Joe Mazzulla vs WAS Adam Caporn" in tape and "No coach data" not in tape
+    assert "Adam Caporn has fewer than 40 games so far, too few to compare yet." in tape
+
+ABSENCE_DATA = {**MATCHUP_DATA, "game_prediction": {
+    **MATCHUP_DATA["game_prediction"], "test_season": "2025-26", "season": "2026-27",
+    "missing_weights": {"value": -0.02, "minutes": -0.26},
+    "missing": {"BOS": {"value": 3.0, "minutes": 0.75, "players": [{"name": "Jayson Tatum", "minutes": 36},
+                                                                    {"name": "Deep Bench", "minutes": 4}]}}}}
+
+
+@needs_node
+def test_who_missed_the_last_game_shifts_the_chance_and_is_named():
+    # Derek's done line (2026-12-08): pick two teams, see which rotation players missed each
+    # team's last game, and watch the chances shift. Boston at home to Washington, Boston
+    # missing 3.0 value-minutes and 0.75 of a game's minutes: 2.59 - 0.06 - 0.195 = 2.335, 91%
+    # (93% with everyone back). Players under 10 usual minutes are counted, not named.
+    output = run_page(render(ABSENCE_DATA), then=PICK_TEAMS + """
+        choice("BOS").listeners.click();
+        choice("WAS").listeners.click();
+        console.log("TWO " + nodes.matchup.textContent);
+    """)
+    two = " ".join(next(line for line in output.splitlines() if line.startswith("TWO")).split())
+    assert "91% Boston Celtics (at home)" in two and "9% Washington Wizards (away)" in two
+    assert "Celtics missed in their last game: Jayson Tatum (36 min)." in two and "Deep Bench" not in two
+    assert "Wizards had their regular rotation in their last game." in two
+    assert "With everyone back: Boston Celtics 93%." in two
+    assert "Track record: in 2025-26" in two     # the held-out season, not the current one
+
+
 @needs_node
 def test_no_ratings_means_no_matchup_card():
     assert run_page(render(DATA), then="console.log(nodes.matchup.children.length)").strip() == "0"

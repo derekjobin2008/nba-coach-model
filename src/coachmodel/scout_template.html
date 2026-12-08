@@ -74,6 +74,7 @@
   .night-rows .what { color: var(--muted); font-size: 0.8rem; }
   .night-rows .coach-name { background: none; border: 0; padding: 0; font: 600 0.88rem/1.2 var(--body); color: var(--ink);
                             text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); }
+  .night-rows .coach-name.plain { cursor: default; text-decoration: none; }
   .night-rows .count b { font: 800 1.05rem/1 var(--display); font-variant-numeric: tabular-nums; }
   .night-rows .count .avg { color: var(--muted); font-size: 0.8rem; }
   .night-rows .count.clear { color: var(--accent); }
@@ -216,6 +217,7 @@
   .slot .side { font: 700 0.72rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
   .slot-team { font: 800 1.3rem/1.1 var(--display); text-transform: uppercase; letter-spacing: 0.02em; overflow-wrap: anywhere; }
   .slot-team.empty { color: var(--muted); font-size: 1.05rem; }
+  .slot-team.long { font-size: 1rem; }  /* Timberwolves, Trail Blazers: fit a phone's slot without breaking mid-word */
   .badge { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: #fff;
            font: 800 0.92rem/1 var(--display); letter-spacing: 0.03em; }
   .badge.open { background: var(--line); color: var(--muted); }
@@ -246,6 +248,9 @@
   .split-bar { display: flex; gap: 3px; height: 14px; margin-top: 10px; border-radius: 7px; overflow: hidden; }
   .split-bar span { flex-grow: 0; flex-shrink: 1; transition: flex-basis 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .favored { margin: 10px 0 2px; font-weight: 700; }
+  .absences { margin: 8px 0 0; display: grid; gap: 4px; font-size: 0.9rem; }
+  .absences p { margin: 0; }
+  .absences .everyone-back { color: var(--muted); }
   .league-map { margin-top: 16px; }
   .league-map[hidden] { display: none; }
   .league-map h2 { margin: 0 0 6px; }
@@ -1113,8 +1118,12 @@ function nightGame(game) {
   rows.append(element("span", {class: "what"}, ""));
   [game.away, game.home].forEach(side => {
     if (!side.coach) return rows.append(element("span", {class: "what"}, "No coach data"));
-    const name = element("button", {type: "button", class: "coach-name", "data-coach": side.coach}, side.coach);
-    if (DATA.coaches.some(coach => coach.name === side.coach)) name.addEventListener("click", () => openCoach(side.coach));
+    // Only a coach with a card is a button; a new coach's name is plain text.
+    const hasCard = DATA.coaches.some(coach => coach.name === side.coach);
+    const name = hasCard
+      ? element("button", {type: "button", class: "coach-name", "data-coach": side.coach}, side.coach)
+      : element("span", {class: "coach-name plain"}, side.coach);
+    if (hasCard) name.addEventListener("click", () => openCoach(side.coach));
     rows.append(name);
   });
   [["timeout", "Timeouts", "timeouts"], ["substitution", "Substitutions", "substitutions"]].forEach(([kind, label, noun]) => {
@@ -1229,8 +1238,14 @@ function lastName(name) {
   return parts[parts.length - 1];
 }
 
-// "Who would win?": a home team and a visitor, each team's chance from its rating, and how
-// often a call that size came true in the held-out season.
+// Nicknames longer than this get a smaller size in the Who would win slots.
+const LONG_NICKNAME = 9;
+
+// Players who usually play fewer minutes than this are counted in a team's absences but not named.
+const MIN_LISTED_MINUTES = 10;
+
+// "Who would win?": a home team and a visitor, each team's chance from its rating and who
+// missed its latest game, and how often a call that size came true in the held-out season.
 function matchupCard() {
   const prediction = DATA.game_prediction;
   const card = document.getElementById("matchup");
@@ -1272,8 +1287,14 @@ function matchupCard() {
   const result = element("div", {class: "matchup-result"});
   const how = element("details", {class: "how"});
   how.append(element("summary", {}, "How this works"),
-    element("p", {}, `Each team's chance comes from its point margin through the ${prediction.season} regular season, ` +
-      "blended with the season before, plus home court. Injuries, trades and rest since then are not included."),
+    element("p", {}, prediction.missing_weights
+      ? `Each team's chance comes from its point margin so far in ${prediction.season}, blended with the season before, ` +
+        "plus home court and who missed the team's latest game. Anyone who played in its last 10 games and sat out the " +
+        "latest one is counted as still out, by his usual minutes and how much better or worse than average he is; " +
+        `players who usually play under ${MIN_LISTED_MINUTES} minutes are counted but not named. A player coming back, ` +
+        "a new injury or a night of rest is not known until the game is played."
+      : `Each team's chance comes from its point margin through the ${prediction.season} regular season, ` +
+        "blended with the season before, plus home court. Injuries, trades and rest since then are not included."),
     element("p", {}, "The coaches' habits are not in these chances: in close finishes, no coach won measurably more " +
       "often than the score, clock and team strength predict. Foul trouble is in wins a season."));
   card.append(element("h2", {}, "Who would win?"), element("p", {class: "detail"}, "Pick a home team and a visitor."),
@@ -1286,7 +1307,8 @@ function matchupCard() {
       button.setAttribute("aria-label", `${side === "home" ? "Home" : "Visiting"} team: ${team ? TEAM_NAMES[team] || team : "not picked"}. Change`);
       const words = element("span", {class: "slot-words"});
       words.append(element("span", {class: "side"}, side === "home" ? "Home" : "Away"),
-                   element("span", {class: team ? "slot-team" : "slot-team empty"}, team ? nickname(team) : "Pick a team"));
+                   element("span", {class: !team ? "slot-team empty" : nickname(team).length > LONG_NICKNAME ? "slot-team long" : "slot-team"},
+                                team ? nickname(team) : "Pick a team"));
       button.replaceChildren(team ? teamBadge(team) : element("span", {class: "badge open"}, "?"), words);
     });
     chooser.hidden = choosing === null;
@@ -1309,8 +1331,7 @@ function matchupCard() {
       result.append(element("p", {class: "detail"}, "Pick both teams to see who's favored."));
       return;
     }
-    const gap = prediction.ratings[picked.home] - prediction.ratings[picked.away];
-    const homeChance = 1 / (1 + Math.exp(-(prediction.home_edge + prediction.slope * gap)));
+    const homeChance = homeWinChance(picked.home, picked.away, true);
     const homePercent = Math.round(homeChance * 100);  // the two shown chances always add to 100
     const labels = element("div", {class: "split-labels"});
     [[picked.home, homePercent, "at home"], [picked.away, 100 - homePercent, "away"]].forEach(([team, shownPercent, where]) => {
@@ -1337,12 +1358,49 @@ function matchupCard() {
       || prediction.calibration[prediction.calibration.length - 1];
     result.append(labels, bar,
       element("p", {class: "favored"}, homePercent === 50 ? "A coin flip." : `${TEAM_NAMES[favorite] || favorite} favored.`),
+      absences(homePercent),
       element("p", {class: "note track-record"}, band
-        ? `Track record: in ${prediction.season}, favorites given ${Math.round(band.low * 100)}% to ` +
+        ? `Track record: in ${prediction.test_season || prediction.season}, favorites given ${Math.round(band.low * 100)}% to ` +
           `${Math.round(band.high * 100)}% won ${Math.round(band.favorite_won * 100)}% of ${band.games} games ` +
           "(each predicted from earlier games only)."
         : "No held-out season to check calls like this against yet."),
       benches(picked.home, picked.away));
+  }
+
+  // The home team's chance: home edge + slope x rating gap, plus (withAbsences) each team's
+  // missing players from its latest game, as value-minutes and minutes per 48.
+  function homeWinChance(home, away, withAbsences) {
+    let logOdds = prediction.home_edge + prediction.slope * (prediction.ratings[home] - prediction.ratings[away]);
+    const weights = prediction.missing_weights;
+    if (withAbsences && weights) {
+      const [homeOut, awayOut] = [missingFor(home), missingFor(away)];
+      logOdds += weights.value * (homeOut.value - awayOut.value) + weights.minutes * (homeOut.minutes - awayOut.minutes);
+    }
+    return 1 / (1 + Math.exp(-logOdds));
+  }
+
+  function missingFor(team) {
+    return (prediction.missing || {})[team] || {value: 0, minutes: 0, players: []};
+  }
+
+  // Who missed each team's latest game, and the chance with everyone back when that differs.
+  function absences(homePercent) {
+    const box = element("div", {class: "absences"});
+    if (!prediction.missing_weights) return box;
+    [picked.home, picked.away].forEach(team => {
+      const named = missingFor(team).players.filter(player => player.minutes >= MIN_LISTED_MINUTES);
+      const line = element("p", {});
+      line.append(element("strong", {}, nickname(team)), element("span", {}, named.length
+        ? ` missed in their last game: ${named.map(player => `${player.name} (${player.minutes} min)`).join(", ")}.`
+        : " had their regular rotation in their last game."));
+      box.append(line);
+    });
+    const fullStrength = Math.round(homeWinChance(picked.home, picked.away, false) * 100);
+    if (fullStrength !== homePercent) {
+      const [team, percent] = fullStrength >= 50 ? [picked.home, fullStrength] : [picked.away, 100 - fullStrength];
+      box.append(element("p", {class: "everyone-back"}, `With everyone back: ${TEAM_NAMES[team] || team} ${percent}%.`));
+    }
+    return box;
   }
 
   update();
@@ -1351,8 +1409,10 @@ function matchupCard() {
 // The two head coaches side by side, like a fight's tale of the tape: home on the left, away on
 // the right, each number against an average coach, bold where it is a real habit.
 function benches(home, away) {
-  const coachOf = team => DATA.coaches.find(coach => coach.name === (DATA.current_coaches || {})[team]);
+  const nameOf = team => (DATA.current_coaches || {})[team];
+  const coachOf = team => DATA.coaches.find(coach => coach.name === nameOf(team));
   const coaches = [coachOf(home), coachOf(away)];
+  const newCoaches = [home, away].filter((team, index) => !coaches[index] && nameOf(team)).map(nameOf);
   const tape = element("div", {class: "tape"});
   tape.append(element("h3", {}, "The benches"));
   const names = element("div", {class: "tape-row tape-names"});
@@ -1360,7 +1420,7 @@ function benches(home, away) {
     const team = index === 0 ? home : away;
     const name = coach
       ? element("button", {type: "button", class: "tape-coach", "data-coach": coach.name}, coach.name)
-      : element("span", {class: "tape-coach none"}, "No coach data");
+      : element("span", {class: "tape-coach none"}, nameOf(team) || "No coach data");
     if (coach) name.addEventListener("click", () => openCoach(coach.name));
     const side = element("span", {class: "tape-side"});
     side.append(teamBadge(team), name);
@@ -1386,7 +1446,8 @@ function benches(home, away) {
                element("span", {class: right[1] ? "tape-value clear" : "tape-value"}, right[0]));
     tape.append(row);
   });
-  tape.append(element("p", {class: "note"}, "Compared with an average coach. Bold: a real habit. Tap a name for his card."));
+  tape.append(element("p", {class: "note"}, "Compared with an average coach. Bold: a real habit. Tap a name for his card." +
+    newCoaches.map(name => ` ${name} has fewer than ${DATA.min_games || 40} games so far, too few to compare yet.`).join("")));
   return tape;
 }
 

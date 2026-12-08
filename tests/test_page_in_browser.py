@@ -298,3 +298,15 @@ def test_last_nights_games_fit_a_phone_and_a_tap_opens_the_coach(page_url, tmp_p
                 opened: document.querySelector('.coach-head h2').textContent === name.dataset.coach};"""}], tmp_path)
     assert night == {"shown": True, "games": len(data["last_night"]["games"]), "problems": [],
                      "sideways": False, "opened": True}
+
+
+def test_long_team_nicknames_stay_whole_in_the_who_would_win_slots(page_url, tmp_path):
+    # "Timberwolves" broke mid-word ("TIMBERWOL / VES") in a phone's slot (seen 2026-12-08).
+    url, _ = page_url
+    [lines] = in_chrome([open_page(url, PHONE, False), {"run": """
+        const card = document.getElementById('matchup');
+        card.querySelector('[data-team="MIN"]').click();
+        card.querySelector('[data-team="POR"]').click();
+        return [...card.querySelectorAll('.slot-team')].map(name =>
+          Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)));"""}], tmp_path)
+    assert lines == [1, 1]

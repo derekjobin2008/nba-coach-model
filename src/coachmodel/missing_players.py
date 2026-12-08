@@ -30,6 +30,7 @@ Usage:
 import argparse
 import datetime
 from pathlib import Path
+from typing import Callable
 
 import duckdb
 import numpy as np
@@ -40,11 +41,12 @@ from coachmodel.baseline import before_frozen_end
 from coachmodel.benchmark import RESULTS_PATH, TEST_FROM, commit_id, verdict
 from coachmodel.build_db import DATABASE_PATH, REPO_ROOT
 from coachmodel.coach_effects import bootstrap_improvement, row_log_loss
-from coachmodel.game_prediction import FEATURES_SQL
-from coachmodel.player_value import SEGMENTS_SQL, fit_player_values
+from coachmodel.game_prediction import FEATURES_SQL, calibration
+from coachmodel.player_value import FOLDS, SEGMENTS_SQL, fit_player_values
 from coachmodel.win_probability import fit_rating_weights, rating_gap
 
 MISSING_SQL = REPO_ROOT / "sql" / "models" / "missing_players.sql"
+MISSING_NOW_SQL = REPO_ROOT / "sql" / "models" / "missing_now.sql"
 RECENT_GAMES = 10
 SIDES = ("home", "away")
 TERMS = ("missing_value", "missing_minutes")
@@ -60,8 +62,12 @@ TEAMS_SQL = "SELECT game_id, home_team_id, away_team_id FROM games WHERE season_
 
 
 def values_without(segments: pd.DataFrame, held_out: set[str]) -> pd.Series:
-    """Player values fit on every segment outside the held-out seasons."""
-    values, _, _ = fit_player_values(segments[~segments["season"].isin(held_out)].reset_index(drop=True))
+    """Player values fit on every segment outside the held-out seasons (none, so everyone
+    counts as average, when there are too few games to choose the ridge strength)."""
+    kept = segments[~segments["season"].isin(held_out)].reset_index(drop=True)
+    if kept["game_id"].nunique() < FOLDS:
+        return pd.Series(dtype=float)
+    values, _, _ = fit_player_values(kept)
     return values
 
 
@@ -107,32 +113,79 @@ def ladder(train: pd.DataFrame, test: pd.DataFrame) -> dict:
     return result
 
 
+def with_missing(games: pd.DataFrame, segments: pd.DataFrame, rotation: pd.DataFrame,
+                 left_out: Callable[[str], set]) -> pd.DataFrame:
+    """Both missing-player gaps for every game ("out last game" columns prefixed last_), each
+    season's player values fit without the seasons left_out(season) names."""
+    terms = []
+    for season in sorted(set(games["season"])):
+        values = values_without(segments, left_out(season))
+        season_rotation = rotation[rotation["game_id"].isin(set(games.loc[games["season"] == season, "game_id"]))]
+        terms.append((missing_terms(season_rotation, values), missing_terms(season_rotation, values, "played_previous_game")))
+    games = add_missing(games, pd.concat([actual for actual, _ in terms]))
+    return add_missing(games, pd.concat([last for _, last in terms]), prefix="last_")
+
+
+def load(connection: duckdb.DuckDBPyConnection) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Pregame rows with both team ids, lineup segments with their season, and rotations."""
+    games = connection.sql(FEATURES_SQL.read_text()).df().merge(connection.sql(TEAMS_SQL).df(), on="game_id")
+    segments = connection.sql(SEGMENTS_SQL.read_text()).df().merge(connection.sql(SEGMENT_SEASONS_SQL).df(), on="game_id")
+    rotation = connection.sql(MISSING_SQL.read_text().format(recent_games=RECENT_GAMES)).df()
+    return games, segments, rotation
+
+
+def frozen_split(games: pd.DataFrame, segments: pd.DataFrame, rotation: pd.DataFrame):
+    """The frozen benchmark's training and test games, with missing-player gaps whose player
+    values never contain the test season or anything after it."""
+    games = before_frozen_end(games)
+    before = pd.to_datetime(games["game_date"]) < pd.Timestamp(TEST_FROM)
+    test_seasons = set(games.loc[~before, "season"])
+    later = test_seasons | {season for season in set(segments["season"]) if test_seasons and season > max(test_seasons)}
+    games = with_missing(games, segments, rotation, lambda season: later | {season})
+    return games[before.to_numpy()].reset_index(drop=True), games[~before.to_numpy()].reset_index(drop=True)
+
+
+def card_data(connection: duckdb.DuckDBPyConnection, base: dict, names: dict[int, str]) -> dict:
+    """The Who would win card with absences: game_prediction.card_data's ratings, plus who
+    missed each team's latest game, and the weights that turn ratings and absences into a
+    chance (fit on every game, each season's player values fit without that season). The
+    track record is this rule's own, from the frozen 2025-26 split."""
+    games, segments, rotation = load(connection)
+    train, test = frozen_split(games, segments, rotation)
+    if len(test):
+        held_out = 1 / (1 + np.exp(-ladder(train, test)["+ out last game"]))
+        base = {**base, "test_season": str(test["season"].iloc[0]), "test_season_games": len(test),
+                "test_accuracy": float(np.mean((held_out >= 0.5) == (test["home_won"].to_numpy() == 1))),
+                "calibration": calibration(held_out, test["home_won"].to_numpy())}
+
+    everything = with_missing(games, segments, rotation, lambda season: {season})
+    k_games, prior_weight = fit_rating_weights(everything)
+    columns = np.hstack([rating_gap(everything, k_games, prior_weight).reshape(-1, 1),
+                         everything[[f"last_{term}_gap" for term in TERMS]].to_numpy()])
+    fit = LogisticRegression(C=1e6).fit(columns, everything["home_won"])
+
+    now = connection.sql(MISSING_NOW_SQL.read_text().format(recent_games=RECENT_GAMES)).df()
+    values = values_without(segments, set())
+    missing = {}
+    for team, group in now[~now["played_last_game"]].groupby("team"):
+        share = group["usual_minutes"] / 48
+        missing[team] = {
+            "value": float((group["person_id"].map(values).fillna(0.0) * share).sum()),
+            "minutes": float(share.sum()),
+            "players": [{"name": names.get(person, "A player"), "minutes": round(float(minutes))}
+                        for person, minutes in zip(group["person_id"], group["usual_minutes"])],
+        }
+    return {**base, "home_edge": float(fit.intercept_[0]), "slope": float(fit.coef_[0, 0]),
+            "missing_weights": {"value": float(fit.coef_[0, 1]), "minutes": float(fit.coef_[0, 2])},
+            "missing": missing}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--database", type=Path, default=DATABASE_PATH)
     args = parser.parse_args()
     with duckdb.connect(str(args.database), read_only=True) as connection:
-        games = before_frozen_end(connection.sql(FEATURES_SQL.read_text()).df())
-        games = games.merge(connection.sql(TEAMS_SQL).df(), on="game_id")
-        segments = connection.sql(SEGMENTS_SQL.read_text()).df().merge(connection.sql(SEGMENT_SEASONS_SQL).df(), on="game_id")
-        rotation = connection.sql(MISSING_SQL.read_text().format(recent_games=RECENT_GAMES)).df()
-
-    test_seasons = set(games.loc[pd.to_datetime(games["game_date"]) >= pd.Timestamp(TEST_FROM), "season"])
-    later = test_seasons | set(segments.loc[segments["season"] > max(test_seasons), "season"])
-    train_seasons = sorted(set(games["season"]) - test_seasons)
-    # Each season's values leave out that season and everything from the test season on.
-    terms = []
-    for season in train_seasons + sorted(test_seasons):
-        values = values_without(segments, later | {season})
-        season_games = set(games.loc[games["season"] == season, "game_id"])
-        season_rotation = rotation[rotation["game_id"].isin(season_games)]
-        terms.append((missing_terms(season_rotation, values), missing_terms(season_rotation, values, "played_previous_game")))
-        print(f"{season}: player values from {sorted(set(segments['season']) - later - {season})}")
-    games = add_missing(games, pd.concat([actual for actual, _ in terms]))
-    games = add_missing(games, pd.concat([last for _, last in terms]), prefix="last_")
-
-    before = pd.to_datetime(games["game_date"]) < pd.Timestamp(TEST_FROM)
-    train, test = games[before].reset_index(drop=True), games[~before].reset_index(drop=True)
+        train, test = frozen_split(*load(connection))
     result = ladder(train, test)
     labels, game_ids = test["home_won"].to_numpy(), test["game_id"].to_numpy()
     losses = {name: row_log_loss(labels, result[name]) for name in LADDER}
